@@ -138,19 +138,18 @@ class User:
         conn.close()
 
         printlog(self.logger, "debug", "cookie_list:")
-        printlog(self.logger, "debug", cookies)
 
-        if cookies.has_key('wikidbUserName'):
-            cookie_str = ""
-            for k, v in cookies.iteritems():
-                if cookie_str == "":
-                    cookie_str = "%s=%s;" % (k, v)
-                else:
-                    cookie_str += " %s=%s;" % (k, v)
-            printlog(self.logger, "info", "Logged in successfully with username %s" % self.username)
-            return cookie_str
+        cookies = [ cookie for cookie in cookies if
+                        re.match(r'\w+Session=', cookie) or
+                        cookie.startswith('centralauth_') ]
+        if len(cookies) > 0:
+            printlog(self.logger, "info",
+                     "Logged in successfully with username %s" % self.username)
+                #self.logger.info("; ".join(cookies))
+            return "; ".join(cookies)
         else:
-            printlog(self.logger, "warning", "Could not log in with username %s" % self.username)
+            printlog(self.logger, "warning",
+                     "Could not log in with username %s: %s" % (self.username, "; ".join(cookies)))
             return None
 
 
@@ -186,4 +185,3 @@ if __name__ == "__main__":
 
         user = User(sys.argv[3], password, **params)
         user.getCookieString()
-
