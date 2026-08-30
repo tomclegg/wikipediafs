@@ -20,7 +20,7 @@
 
 import logging
 import os, os.path
-from .config import CONFIG
+from config import CONFIG
 
 conf_dir = os.path.join(os.environ['HOME'], '.wikipediafs')
 file = os.path.join(conf_dir, 'wikipediafs.log')

@@ -22,7 +22,7 @@ import os, stat, errno, time
 from io import StringIO
 import fuse
 from fuse import Fuse
-from .logger import LOGGER
+from logger import LOGGER
 
 # This setting is optional, but it ensures that this class will keep
 # working after a future API revision
@@ -100,14 +100,14 @@ class MetaDir(Fuse):
     def is_valid_file(self, path):
         name = os.path.basename(path)
         if len(name) > 0:
-            if name[0] == ".":# hidden file
+            if name.startswith("."):# hidden file
                 return False
-            elif name[-4:] == ".swp": # vi swap file
+            elif name.endswith(".swp"): # vi swap file
                 return False
-            elif name[-1] == "~": # swap file too
+            elif name.endswith("~"): # swap file too
                 return False
-            elif name[0] == "#" or name[0:2] == "s." or \
-                 name[0:2] == "p.": # emacs
+            elif name.startswith("#") or name.startswith("s.") or \
+                 name.startswith("p."): # emacs
                 return False
             else:
                 return True
@@ -384,6 +384,9 @@ if __name__ == "__main__":
         def mode(self, path):
             return 0o755
 
+        def mtime(self, path):
+            return 0
+
         def read_file(self, path):
             if path == '/hello_file':
                 return self.hello_file_content
@@ -393,6 +396,7 @@ if __name__ == "__main__":
         def write_to(self, path, txt):
             if path == '/hello_file':
                 self.hello_file_content = txt
+            return 0
 
     class TestFS(MetaDir):
         def __init__(self, *arr, **dic):

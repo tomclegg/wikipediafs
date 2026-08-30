@@ -75,27 +75,13 @@ class ArticleDir:
         else:
             return False
 
-    def set_cookie_string(self, force):
-        if force or "cookie_str" not in self.config:
-            if self.config["username"] is not None and \
-               self.config["password"] is not None:
-                user = User(logger=LOGGER, **self.config)
-                cookie_str = user.getCookieString()
-                self.config["cookie_str"] = cookie_str
-
-            self.login_time = time.time()
-
     def get_art(self, path):
         file_name = self.get_article_file_name(path)
         full_name = self.get_article_full_name(path)
 
-        if int(time.time()) - self.login_time > CONFIG.login_cache_time:
-            self.set_cookie_string(1)
-        else:
+        if int(time.time()) - self.login_time <= CONFIG.login_cache_time:
             if file_name in self.files:
                 return self.files[file_name]
-            else:
-                self.set_cookie_string(0)
 
         art = Article(full_name[0:-3], # removes .mw from the name
                       cache_time=CONFIG.cache_time,
@@ -114,7 +100,6 @@ class ArticleDir:
         art = self.get_art(path)
         ret = art.set(txt)
         if (ret == False):
-            self.set_cookie_string(1)
             ret = art.set(txt)
 
         return ret
