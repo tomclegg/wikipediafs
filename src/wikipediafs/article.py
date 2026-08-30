@@ -2,6 +2,7 @@
 
 # WikipediaFS
 # Copyright (C) 2005 - 2007 Mathieu Blondel
+# Copyright (C) 2016 - 2025 Matěj Cepl
 #
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -17,15 +18,15 @@
 # with this program; if not, write to the Free Software Foundation, Inc.,
 # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
-import urllib, re, os, time
+import urllib.request, urllib.parse, urllib.error, re, os, time
 from sgmllib import SGMLParser
-from http import ExtendedHTTPConnection
+from .http import ExtendedHTTPConnection
 
 class Article(SGMLParser):
     """
     Gets and sets an article.
     """
-    
+
     def __init__(self,
                  name,
                  host,
@@ -48,7 +49,7 @@ class Article(SGMLParser):
         SGMLParser.__init__(self)
 
         # Mediawiki replaces spaces with underscores
-        # because an URL cannot contain spaces        
+        # because an URL cannot contain spaces
         self.name = name.replace(" ", "_")
         self.host = host
         self.basename = basename
@@ -59,7 +60,7 @@ class Article(SGMLParser):
         self.httpauth_password = httpauth_password
         self.cache_time = cache_time
         self.logger = logger
-                 
+
         self.content = ""
         self.textarea = False
         self.wpEdittime = 0
@@ -68,14 +69,14 @@ class Article(SGMLParser):
         self.last_get = 0
 
         # url patterns
-        title = urllib.urlencode({"title" : self.name})
-                
+        title = urllib.parse.urlencode({"title" : self.name})
+
         self.edit_page = "%s?%s&action=edit" % \
                             (self.basename, title)
                             # basename must include a leading /
-        
+
         self.submit_page = "%s?%s&action=submit" % \
-                            (self.basename, title)                          
+                            (self.basename, title)
 
     def start_textarea(self,attrs):
         """
@@ -83,48 +84,48 @@ class Article(SGMLParser):
         """
         self.textarea = True
         self.content = ""
-    
+
     def start_input(self,attrs):
         """
         Called when an input is entered.
         """
         # To set an article, we need to now its wpEdittime first.
-        
+
         if len(attrs) == 3 and attrs[2][1] == "wpEdittime":
             self.wpEdittime = attrs[1][1]
         elif len(attrs) == 3 and attrs[2][1] == "wpEditToken":
-            self.wpEditToken = attrs[1][1]            
+            self.wpEditToken = attrs[1][1]
         elif len(attrs) == 3 and attrs[2][1] == "wpStarttime":
-            self.wpStarttime = attrs[1][1]            
-            
+            self.wpStarttime = attrs[1][1]
+
     def end_textarea(self):
         """
         Called when a textarea is left.
         """
         self.textarea = False
-        
+
     def handle_data(self,data):
         """
         Called when data is parsed.
-        """            
+        """
         # We add the parsed data to self.content when the data parsed
         # is in a textarea
         if self.textarea == True:
             self.content += data
 
-    def get(self): 
+    def get(self):
         """
         Gets the wiki content (not the whole html page).
         """
 
         # Do not get article if cache is still ok
-        if int(time.time()) - self.last_get > self.cache_time:       
+        if int(time.time()) - self.last_get > self.cache_time:
             self.logger.debug("pre-GET wpStarttime: '%s', wpEdittime: '%s', cookies: '%s', time diff: %d\n", self.wpEdittime, self.wpStarttime, self.cookie_str, int(time.time()) - self.last_get)
             headers = {"User-agent" : "WikipediaFS"}
-            
+
             if self.cookie_str is not None:
                 headers["Cookie"] = self.cookie_str
-                
+
             conn = ExtendedHTTPConnection(self.host, self.port, self.https)
 
             if self.httpauth_username and self.httpauth_password:
@@ -134,11 +135,11 @@ class Article(SGMLParser):
             conn.request(self.edit_page)
             #logger.info("HTTP GET %s" % self.edit_page)
             response = conn.getresponse()
-                   
+
             # Log http response
             if self.logger:
-                self.logger.info("HTTP GET %s" % self.edit_page)        
-            
+                self.logger.info("HTTP GET %s" % self.edit_page)
+
             # Feeds the SGMLparser
             self.feed(response.read())
             conn.close()
@@ -153,17 +154,17 @@ class Article(SGMLParser):
         if len(self.content.strip()) == 0:
             self.is_empty = True
         else:
-            self.is_empty = False                     
+            self.is_empty = False
 
         return self.content
-              
-        
+
+
     def set(self, text):
-        if text == self.content: 
+        if text == self.content:
             return True # useless to continue further...
 
         self.logger.debug("POST wpStarttime: '%s', wpEdittime: '%s', cookies: '%s', time diff: %d\n", self.wpEdittime, self.wpStarttime, self.cookie_str, int(time.time()) - self.last_get)
-        
+
         # Looking for a [[Summary:*]]
         regexp = '((\[\[)((s|S)ummary:)(.*)(\]\])(( )*\n)?)'
         summary = re.search(regexp, text)
@@ -172,7 +173,7 @@ class Article(SGMLParser):
             text = text.replace(summary.group(1), '')
         else:
             wpSummary = " "
-        
+
         # wpEdittime is empty if the article is a new article
         params = {
             "wpTextbox1" : text,
@@ -181,19 +182,19 @@ class Article(SGMLParser):
             "wpStarttime": self.wpStarttime,
             "wpSave" : 1
         }
-        
+
         # Needed for logged in edition
         if self.wpEditToken is not None:
             params["wpEditToken"] = self.wpEditToken
-                
-        params = urllib.urlencode(params)
-        
+
+        params = urllib.parse.urlencode(params)
+
         headers = {"Content-type": "application/x-www-form-urlencoded",
                    "User-agent" : "WikipediaFS"}
-        
+
         if self.cookie_str is not None:
             headers["Cookie"] = self.cookie_str
-        
+
         conn = ExtendedHTTPConnection(self.host, self.port, self.https)
 
         if self.httpauth_username and self.httpauth_password:
@@ -202,9 +203,9 @@ class Article(SGMLParser):
         conn.add_headers(headers)
         conn.add_data(params)
         conn.request(self.submit_page)
-        
+
         response = conn.getresponse()
-        
+
         # Log http response
         if self.logger:
             self.logger.info("HTTP POST %s" % self.submit_page)
@@ -221,7 +222,7 @@ class Article(SGMLParser):
         conn.close()
 
         self.content = text
-        
+
         # forces the article to be get next time
         # (wpEdittime and wpStarttime need to be updated)
         self.last_get = 0
@@ -230,7 +231,7 @@ class Article(SGMLParser):
         if len(self.content.strip()) == 0:
             self.is_empty = True
         else:
-            self.is_empty = False            
+            self.is_empty = False
 
         # Did the write actually succeed?
         if response.status == 302:
@@ -254,7 +255,7 @@ if __name__ == "__main__":
     }
     title = "Test"
     destructive = True
-    
+
     if True:
         params["host"], params["basename"] = sys.argv[1], sys.argv[2]
         user = User(sys.argv[3], sys.argv[4], **params)
@@ -269,13 +270,12 @@ if __name__ == "__main__":
         # Same as above + http auth
         params["httpauth_username"] = sys.argv[3]
         params["httpauth_password"] = sys.argv[4]
-        
+
         user = User(sys.argv[1], sys.argv[2], **params)
-        params["cookie_str"] = user.getCookieString()                
-    
+        params["cookie_str"] = user.getCookieString()
+
     art = Article(title, **params)
-    print art.get()
+    print(art.get())
 
     if destructive:
         art.set("Test ! (%s)" % str(random.random()))
-    

@@ -2,6 +2,7 @@
 
 # WikipediaFS
 # Copyright (C) 2005 - 2007 Mathieu Blondel
+# Copyright (C) 2016 - 2025 Matěj Cepl
 #
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -18,14 +19,15 @@
 # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
 import os, stat, errno, time
-from cStringIO import StringIO
+from io import StringIO
 import fuse
 from fuse import Fuse
-from logger import LOGGER
+from .logger import LOGGER
 
 # This setting is optional, but it ensures that this class will keep
 # working after a future API revision
-fuse.fuse_python_api = (0, 2)        
+# https://github.com/libfuse/python-fuse/blob/master/README.new_fusepy_api.rst#long-term-compatibility
+fuse.fuse_python_api = (0, 2)
 
 class MetaDir(Fuse):
     """
@@ -49,10 +51,10 @@ class MetaDir(Fuse):
             self.st_ctime = 0
 
     READ = 0
-    WRITE = 1     
+    WRITE = 1
 
     def __init__(self, *arr, **dic):
-        Fuse.__init__(self, *arr, **dic)        
+        Fuse.__init__(self, *arr, **dic)
         self.dirs = {}
         self.open_mode = None
 
@@ -64,7 +66,7 @@ class MetaDir(Fuse):
 
     def set_dir(self, path, directory):
         self.dirs[path] = directory
-                           
+
     def set_root(self, directory):
         self.set_dir('/', directory)
 
@@ -72,32 +74,32 @@ class MetaDir(Fuse):
         # Selects fs object on which we will call is_file, is_directory,
         # contents, etc
         dirname = os.path.dirname(path)
-                
-        if path == '/' and not self.dirs.has_key('/'):
+
+        if path == '/' and '/' not in self.dirs:
             raise "At least the root class must be defined"
-        elif self.dirs.has_key(dirname):
-            return self.dirs[dirname]            
+        elif dirname in self.dirs:
+            return self.dirs[dirname]
         else:
             return self.get_dir(dirname)
 
     def get_file_buf(self, path):
-        if not self.files.has_key(path):           
+        if path not in self.files:
             self.files[path] = StringIO()
         return self.files[path]
 
     def remove_file_buf(self, path):
-        if self.files.has_key(path):
+        if path in self.files:
             self.files.pop(path)
 
     def has_file_buf(self, path):
-        if self.files.has_key(path):
+        if path in self.files:
             return True
         else:
-            return False                    
+            return False
 
     def is_valid_file(self, path):
         name = os.path.basename(path)
-        if len(name) > 0:            
+        if len(name) > 0:
             if name[0] == ".":# hidden file
                 return False
             elif name[-4:] == ".swp": # vi swap file
@@ -108,27 +110,27 @@ class MetaDir(Fuse):
                  name[0:2] == "p.": # emacs
                 return False
             else:
-                return True           
+                return True
         else:
             return True
 
 
     def getattr(self, path):
         LOGGER.debug("getattr %s" % path)
-        
+
         d = self.get_dir(path)
         st = MetaDir.Stat()
 
-        if self.files.has_key(path):
-            st.st_mode = stat.S_IFREG | 0666
+        if path in self.files:
+            st.st_mode = stat.S_IFREG | 0o666
             st.st_nlink = 1
             st.st_size = 0
         elif not self.is_valid_file(path):
             return -errno.ENOENT # No such file or directory
-        elif d.is_directory(path):           
+        elif d.is_directory(path):
             st.st_mode = stat.S_IFDIR | d.mode(path)
             st.st_nlink = 2
-        elif d.is_file(path):            
+        elif d.is_file(path):
             st.st_mode = stat.S_IFREG | d.mode(path)
             st.st_nlink = 1
             st.st_size = d.size(path)
@@ -136,14 +138,14 @@ class MetaDir(Fuse):
         else:
             return -errno.ENOENT # No such file or directory
         return st
-                            
+
     def readdir(self, path, offset):
         LOGGER.debug("readdir %s %d" % (path, offset))
 
         if path == "/":
             d = self.get_dir(path)
         else:
-            d = self.get_dir(path + "/")            
+            d = self.get_dir(path + "/")
 
         dirs = d.contents(path)
 
@@ -153,7 +155,7 @@ class MetaDir(Fuse):
         for e in ('.', '..'):
             if dirs.count(e) == 0:
                 dirs.append(e)
-                        
+
         for r in dirs:
             yield fuse.Direntry(r)
 
@@ -172,9 +174,9 @@ class MetaDir(Fuse):
                 return -errno.EACCES # Permission denied
         else:
             return -errno.EACCES # Permission denied
-        
+
         self.get_file_buf(path)
-        
+
 
     def truncate(self, path, size):
         # Truncate is called just before open when a file is to be written
@@ -182,18 +184,18 @@ class MetaDir(Fuse):
         LOGGER.debug("truncate %s %d" % (path, size))
 
         buf = self.get_file_buf(path)
-        
+
         if self.is_valid_file(path):
-            d = self.get_dir(path)           
+            d = self.get_dir(path)
             txt = d.read_file(path)
             buf.write(txt)
-            
+
         buf.truncate(size)
 
     def open(self, path, flags):
         LOGGER.debug("open %s %d" % (path, flags))
 
-        if not self.files.has_key(path):
+        if path not in self.files:
             if self.is_valid_file(path):
                 buf = self.get_file_buf(path)
                 d = self.get_dir(path)
@@ -231,7 +233,7 @@ class MetaDir(Fuse):
         success = True
 
         # Called to close the file
-        LOGGER.debug("flush %s %x" % (path, flags))        
+        LOGGER.debug("flush %s %x" % (path, flags))
 
         if self.open_mode == self.WRITE and self.is_valid_file(path):
             # for valid files
@@ -247,7 +249,7 @@ class MetaDir(Fuse):
 
     def release(self, path, flags):
         # Called to close the file
-        LOGGER.debug("release %s %x" % (path, flags))        
+        LOGGER.debug("release %s %x" % (path, flags))
 
         # Release can not return errors, but try anyhow because we have no other choices.
         # XXX: Is the flush called reliably enough to do this there?
@@ -289,12 +291,12 @@ class MetaDir(Fuse):
                 res = d.unlink(path)
                 if res != True:
                     return -errno.EACCES # Permission denied
-            
+
 
     def rmdir(self, path):
         LOGGER.debug("rmdir %s" % path)
         d = self.get_dir(path)
-        
+
         if dir(d).count("rmdir") == 0:
             return -errno.EACCES # Permission denied
         else:
@@ -309,13 +311,13 @@ class MetaDir(Fuse):
 
         if self.is_valid_file(path) and d.is_file(path):
             if not self.is_valid_file(path1):
-                # from a valid file to an editor file               
+                # from a valid file to an editor file
                 buf = self.get_file_buf(path1)
                 buf.write(d.read_file(path))
                 # TODO : remove path ?
             else:
                 # from a valid file to a valid file
-                # if rename is defined 
+                # if rename is defined
                 # TODO : with unlink method defined in fs
                 pass
         elif not self.is_valid_file(path):
@@ -331,17 +333,17 @@ class MetaDir(Fuse):
                 # from an editor file to an editor file
                 # TODO
                 pass
-            
+
 
     def utime(self, path, times):
         LOGGER.debug("utime %s %s" % (path, times))
         d = self.get_dir(path)
-        
+
         if dir(d).count("utime") == 0:
             return -errno.ENOSYS # Not implemented
         else:
             return d.utime(path, times)
-        
+
     def chmod(self, path, mode):
         LOGGER.debug("chmod %s %s" % (path,mode))
         return None
@@ -349,7 +351,7 @@ class MetaDir(Fuse):
     def chown(self, path, user, group):
         LOGGER.debug("chown %s %s %s" % (path,user,group))
         return None
-    
+
 if __name__ == "__main__":
     class Hello:
         def __init__(self):
@@ -380,7 +382,7 @@ if __name__ == "__main__":
                 return 0
 
         def mode(self, path):
-            return 0755
+            return 0o755
 
         def read_file(self, path):
             if path == '/hello_file':
@@ -391,28 +393,27 @@ if __name__ == "__main__":
         def write_to(self, path, txt):
             if path == '/hello_file':
                 self.hello_file_content = txt
-            
+
     class TestFS(MetaDir):
         def __init__(self, *arr, **dic):
             MetaDir.__init__(self, *arr, **dic)
             self.set_root(Hello())
 
     fs = TestFS()
-    print fs.getattr('/')
-    print fs.readdir('/', 0)
-    print fs.getattr('/hello_file')
+    print(fs.getattr('/'))
+    print(fs.readdir('/', 0))
+    print(fs.getattr('/hello_file'))
 
-    fs.open('/hello_file', 32768)    
-    print fs.read('/hello_file', 100, 0)
+    fs.open('/hello_file', 32768)
+    print(fs.read('/hello_file', 100, 0))
     fs.release('/hello_file', 32768)
 
-    fs.open('/hello_file', 32768)    
+    fs.open('/hello_file', 32768)
     fs.write('/hello_file', 'New string', 0)
     fs.release('/hello_file', 32768)
 
     fs.open('/hello_file', 32768)
-    print fs.read('/hello_file', 100, 0)
+    print(fs.read('/hello_file', 100, 0))
     fs.release('/hello_file', 32768)
 
-    print fs.mkdir('/new_dir', 32768)
-    
+    print(fs.mkdir('/new_dir', 32768))

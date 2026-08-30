@@ -1,8 +1,8 @@
-#!/usr/bin/env python
-# -*- coding: utf-8 -*-
+#!/usr/bin/env python3
 
 # WikipediaFS
 # Copyright (C) 2005 - 2007 Mathieu Blondel
+# Copyright (C) 2016 - 2025 Matěj Cepl
 #
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -22,16 +22,17 @@ import os
 import sys
 from sys import exit
 
+# Home of the project is on https://github.com/libfuse/python-fuse
 try:
     from fuse import FuseError
 except:
-    print "The Python bindings for fuse do not seem to be installed."
-    print "Please install fuse-python 0.2 or later."
+    print("The Python bindings for fuse do not seem to be installed.")
+    print("Please install fuse-python 0.2 or later.")
     exit(1)
     
 # When WFS is mounted with fstab, HOME is not defined...
 # We have to deal with this since we need HOME for the config and the log.
-if not os.environ.has_key("HOME"):
+if "HOME" not in os.environ:
     last = len(sys.argv) - 1
     mountoptions = sys.argv[last]
     arr = []
@@ -47,18 +48,14 @@ if not os.environ.has_key("HOME"):
 
     if home:    
         os.environ["HOME"] = home
-    elif os.environ.has_key("USER"):
+    elif "USER" in os.environ:
         if os.environ["USER"] == "root":
             os.environ["HOME"] = "/root/"
         else:
             os.environ["HOME"] = "/home/%s/" % os.environ["USER"]
 
 from wikipediafs.fs import WikipediaFS
-
-try:
-    from wikipediafs.version import VERSION
-except:
-    VERSION = 'development version'
+from wikipediafs import __version__ as VERSION
    
 try:
     server = WikipediaFS(version="%prog " + VERSION,
@@ -68,6 +65,6 @@ try:
     server.parse(errex=1)
     server.multithreaded = 0
     server.main()
-except FuseError, detail:
-    print detail
+except FuseError as detail:
+    print(detail)
         

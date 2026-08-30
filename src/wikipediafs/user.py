@@ -2,6 +2,7 @@
 
 # WikipediaFS
 # Copyright (C) 2005 - 2007 Mathieu Blondel
+# Copyright (C) 2016 - 2025 Matěj Cepl
 #
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -17,9 +18,9 @@
 # with this program; if not, write to the Free Software Foundation, Inc.,
 # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
-import urllib, re
-from http import ExtendedHTTPConnection
-from logger import printlog
+import urllib.request, urllib.parse, urllib.error, re
+from .http import ExtendedHTTPConnection
+from .logger import printlog
 
 class User:
     """
@@ -118,7 +119,7 @@ class User:
         if self.domain:
             params["wpDomain"] = self.domain
 
-        params = urllib.urlencode(params)
+        params = urllib.parse.urlencode(params)
 
         conn.add_data(params)
         conn.add_headers(headers)
@@ -159,7 +160,7 @@ if __name__ == "__main__":
     import logging
 
     if len(sys.argv) < 4:
-        print "python user.py host urlbase username "
+        print("python user.py host urlbase username ")
     else:
         if len(sys.argv) == 4:
             https = False

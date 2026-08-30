@@ -2,6 +2,7 @@
 
 # WikipediaFS
 # Copyright (C) 2005 - 2007 Mathieu Blondel
+# Copyright (C) 2016 - 2025 Matěj Cepl
 #
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -47,22 +48,22 @@ class ArticleDir:
         for forbidden_char in ('#', '<', '>', '[', ']', '|', '{', '}'):
             if file_name.count(forbidden_char) > 0:
                 return False
-        
+
         if file_name[-3:] == ".mw":
             return True
         else:
             return False
 
     def contents(self, path):
-        arr = self.dirs.keys()
-        for k in self.files.keys():
+        arr = list(self.dirs.keys())
+        for k in list(self.files.keys()):
             if not self.files[k].is_empty:
                 arr.append(k)
         return arr
-            
+
     def is_directory(self, path):
         name = self.get_article_file_name(path)
-        return self.dirs.has_key(name)
+        return name in self.dirs
 
     def is_file(self, path):
         if self.is_valid_file(path):
@@ -75,7 +76,7 @@ class ArticleDir:
             return False
 
     def set_cookie_string(self, force):
-        if force or not self.config.has_key("cookie_str"):
+        if force or "cookie_str" not in self.config:
             if self.config["username"] is not None and \
                self.config["password"] is not None:
                 user = User(logger=LOGGER, **self.config)
@@ -91,7 +92,7 @@ class ArticleDir:
         if int(time.time()) - self.login_time > CONFIG.login_cache_time:
             self.set_cookie_string(1)
         else:
-            if self.files.has_key(file_name):
+            if file_name in self.files:
                 return self.files[file_name]
             else:
                 self.set_cookie_string(0)
@@ -134,26 +135,26 @@ class ArticleDir:
             t -= time.timezone
 
         return t
-                    
+
     def mode(self, path):
         LOGGER.debug("FSdir mode %s" % (path))
-        return 0755
-                 
+        return 0o755
+
     def unlink(self, path):
         LOGGER.debug("FSdir unlink %s" % (path))
         file_name = self.get_article_file_name(path)
-        if self.files.has_key(file_name):
+        if file_name in self.files:
             self.files.pop(file_name)
             return True # succeeded
         else:
             return False
-                            
+
     def mkdir(self, path):
         LOGGER.debug("FSdir mkdir %s" % (path))
         name = self.get_article_file_name(path)
-        self.dirs[name] = True        
+        self.dirs[name] = True
         self.fs.set_dir(path, ArticleDir(self.fs, self.config))
-        return True                               
+        return True
 
 class Root:
     def __init__(self, fs):
@@ -164,19 +165,22 @@ class Root:
         self.regexp += "\-([a-z]{2})"
         self.regexp = re.compile(self.regexp, re.IGNORECASE)
 
-        for dirname, config in CONFIG.sites.items():
+        for dirname, config in list(CONFIG.sites.items()):
+            LOGGER.debug('dirname = %s (%s)', dirname, type(dirname))
+            if isinstance(dirname, bytes):
+                dirname = str(dirname)
             self.dirs[dirname] = True
             self.fs.set_dir("/" + dirname, ArticleDir(self.fs, config))
 
     def contents(self, path):
         if path == "/":
-            return self.dirs.keys()
+            return list(self.dirs.keys())
         else:
             return []
 
     def is_directory(self, path):
         basename = os.path.basename(path)
-        if path == "/" or self.dirs.has_key(basename):
+        if path == "/" or basename in self.dirs:
             return True
         else:
             return False
@@ -185,7 +189,7 @@ class Root:
         return False # There is no file at the root
 
     def mode(self, path):
-        return 0755
+        return 0o755
 
     def mkdir(self, path):
         # add a site from the wikimedia foundation

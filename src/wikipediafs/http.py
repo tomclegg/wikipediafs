@@ -2,6 +2,7 @@
 
 # WikipediaFS
 # Copyright (C) 2005 - 2007 Mathieu Blondel
+# Copyright (C) 2016 - 2025 Matěj Cepl
 #
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -18,7 +19,7 @@
 # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
 import os, socket, string, base64
-import httplib
+import http.client
 
 class ExtendedHTTPConnection:
     """
@@ -34,19 +35,19 @@ class ExtendedHTTPConnection:
 
         self.https = https
         self.port = port
-        self.host = host 
+        self.host = host
 
-        if os.environ.has_key("http_proxy"):
+        if "http_proxy" in os.environ:
             self.proxy_enabled = True
 
             self.conn = self.get_proxy_connection()
         else:
             self.proxy_enabled = False
-            
+
             if https:
-                self.conn = httplib.HTTPSConnection(host, port)
+                self.conn = http.client.HTTPSConnection(host, port)
             else:
-                self.conn = httplib.HTTPConnection(host, port)
+                self.conn = http.client.HTTPConnection(host, port)
 
         self.headers = {}
         self.data = None
@@ -55,7 +56,7 @@ class ExtendedHTTPConnection:
         self.headers[header] = value
 
     def add_headers(self, headers):
-        for k, v in headers.items():
+        for k, v in list(headers.items()):
             self.add_header(k, v)
 
     def request(self, path):
@@ -75,7 +76,7 @@ class ExtendedHTTPConnection:
         else:
             url = path
 
-        
+
         return self.conn.request(method, url, self.data, self.headers)
 
     def getresponse(self, *args):
@@ -95,15 +96,14 @@ class ExtendedHTTPConnection:
         http_proxy = http_proxy.replace("http://", "").rstrip("/")
         (proxy_host, proxy_port) = http_proxy.split(":")
         proxy_port = int(proxy_port)
-        
+
         if self.https:
-            return httplib.HTTPConnection(proxy_host, proxy_port)
+            return http.client.HTTPConnection(proxy_host, proxy_port)
         else:
-            return httplib.HTTPConnection(proxy_host, proxy_port)
+            return http.client.HTTPConnection(proxy_host, proxy_port)
 
 
     def http_auth(self, username, password):
         httpbasicauth = "%s:%s" % (username, password)
         self.add_header("Authorization",
                    "Basic %s" % base64.encodestring(httpbasicauth).strip())
-                   

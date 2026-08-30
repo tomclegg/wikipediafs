@@ -2,6 +2,7 @@
 
 # WikipediaFS
 # Copyright (C) 2005 - 2007 Mathieu Blondel
+# Copyright (C) 2016 - 2025 Matěj Cepl
 #
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -35,7 +36,7 @@ class Config:
         <login-cache-time>7200</login-cache-time>
     </general>
     <sites>
-        <!-- 
+        <!--
         Minimalist site entry sample:
         <site>
             <dirname>wikipedia-fr</dirname>
@@ -56,11 +57,11 @@ class Config:
             <cookie_str>cookie_name=cookie_value</cookie_str>
             <domain>DOMAIN (if using LDAP/AD Authentication extension)</domain>
         </site>
-        -->        
+        -->
         <!--
             Below a Mediawiki test site.
             Feel free to use it!
-        --> 
+        -->
         <site>
             <dirname>mblondel.org</dirname>
             <host>www.mblondel.org</host>
@@ -69,41 +70,41 @@ class Config:
     </sites>
 </wfs-config>
         """
-    
+
     def __init__(self, config_str=False):
         """
         The XML config string can be passed as a parameter mainly for
         test purpose.
         """
-        
+
         self.home_dir = os.environ['HOME'] + "/.wikipediafs"
         self.conf_file = self.home_dir + "/config.xml"
 
         self.__initConfigDir()
-            
-        # Loads the config from a file or from a string    
-        if(not config_str):            
+
+        # Loads the config from a file or from a string
+        if(not config_str):
             self.__config = minidom.parse(self.conf_file).documentElement
         else:
             self.__config = minidom.parseString(config_str).documentElement
-                            
+
         self.__setCacheTimes()
 
         self.__setDebug()
-            
+
         self.__setSites()
-            
+
 
     def __initConfigDir(self):
         # Creates .wikipediafs. in HOME if needed
         if not os.path.exists(self.home_dir):
-            os.mkdir(self.home_dir,0700)
+            os.mkdir(self.home_dir,0o700)
 
         # Creates default configuration file if needed
         if not os.path.exists(self.conf_file):
-            file = open(self.conf_file,"w",0700)
+            file = open(self.conf_file,"w",0o700)
             file.write(Config.DEFAULT)
-            file.close()    
+            file.close()
 
     def __setSites(self):
         self.sites = {}
@@ -121,7 +122,7 @@ class Config:
                         dic[ele] = True # for elements like <https />
                 else:
                     dic[ele] = None
-                    
+
              self.sites[dic["dirname"]] = dic
 
 
@@ -142,12 +143,12 @@ class Config:
         if element.length == 0:
             self.debug_mode = False
         else:
-            self.debug_mode = True                        
-        
-        
+            self.debug_mode = True
+
+
 if __name__ != "__main__":
     CONFIG = Config()
-else:    
+else:
     config_test = """\
 <?xml version="1.0" encoding="UTF-8"?>
 <wfs-config>
@@ -157,14 +158,14 @@ else:
         <login-cache-time>7200</login-cache-time>
         <debug />
     </general>
-    <sites>        
+    <sites>
         <site>
             <dirname>wikipedia-fr</dirname>
             <host>fr.wikipedia.org</host>
             <basename>/w/index.php</basename>
             <username>Username</username>
             <password>Password</password>
-        </site>        
+        </site>
         <site>
             <dirname>mblondel.org</dirname>
             <host>www.mblondel.org</host>
@@ -175,9 +176,9 @@ else:
     </sites>
 </wfs-config>
     """
-    
+
     config = Config(config_test)
-    print "cache time:", config.cache_time
-    print "debug:", config.debug_mode
-    for k, v in config.sites.items():
-        print k, v        
+    print("cache time:", config.cache_time)
+    print("debug:", config.debug_mode)
+    for k, v in list(config.sites.items()):
+        print(k, v)

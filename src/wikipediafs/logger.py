@@ -2,6 +2,7 @@
 
 # WikipediaFS
 # Copyright (C) 2005 - 2007 Mathieu Blondel
+# Copyright (C) 2016 - 2025 Matěj Cepl
 #
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -19,14 +20,14 @@
 
 import logging
 import os, os.path
-from config import CONFIG
+from .config import CONFIG
 
 conf_dir = os.path.join(os.environ['HOME'], '.wikipediafs')
 file = os.path.join(conf_dir, 'wikipediafs.log')
 
 # Creates .wikipediafs. in HOME if needed
 if not os.path.exists(conf_dir):
-    os.mkdir(conf_dir,0700)
+    os.mkdir(conf_dir,0o700)
 
 LOGGER = logging.getLogger('wikipediafs')
 hdlr = logging.FileHandler(file)
@@ -34,6 +35,7 @@ formatter = logging.Formatter('%(asctime)s %(levelname)s %(message)s')
 hdlr.setFormatter(formatter)
 LOGGER.addHandler(hdlr)
 
+LOGGER.info('CONFIG.debug_mode = %s', CONFIG.debug_mode)
 if CONFIG.debug_mode:
     LOGGER.setLevel(logging.DEBUG)
 else:
