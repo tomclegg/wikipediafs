@@ -35,6 +35,7 @@ from wikipediafs.config import (
     OAUTH2_CLIENT_SECRET,
     OAUTH2_CALLBACK_PORT,
 )
+import wikipediafs
 
 
 def get_xdg_dirs():
@@ -241,12 +242,49 @@ class OAuth2Authenticator:
             def __call__(self, *args, **kwargs):
                 return OAuth2CallbackHandler(self.auth_instance, *args, **kwargs)
 
-        self.server = HTTPServer(
-            ("localhost", OAUTH2_CALLBACK_PORT), HandlerFactory(self)
-        )
-        self.server_thread = threading.Thread(target=self.server.serve_forever)
-        self.server_thread.daemon = True
-        self.server_thread.start()
+        try:
+            self.server = HTTPServer(
+                ("localhost", OAUTH2_CALLBACK_PORT), HandlerFactory(self)
+            )
+            self.logger.info(f"HTTPServer created on port {OAUTH2_CALLBACK_PORT}")
+
+            server = self.server  # Capture for closure
+
+            def serve_forever():
+                try:
+                    self.logger.info("Starting server.serve_forever()...")
+                    server.serve_forever()
+                    self.logger.info("server.serve_forever() returned normally")
+                except Exception as e:
+                    self.logger.error(f"Server error in serve_forever: {e}")
+                    import traceback
+
+                    self.logger.error(f"Traceback: {traceback.format_exc()}")
+
+            self.logger.info("Creating server thread...")
+            self.server_thread = threading.Thread(target=serve_forever)
+            self.server_thread.daemon = True
+            self.server_thread.start()
+            self.logger.info(
+                f"Server thread started, daemon={self.server_thread.daemon}"
+            )
+
+            # Give server a moment to start
+            import time
+
+            time.sleep(0.5)
+            self.logger.info("Server startup completed, checking if still alive...")
+            if self.server_thread.is_alive():
+                self.logger.info("Server thread is alive")
+            else:
+                self.logger.error("Server thread is NOT alive!")
+
+        except Exception as e:
+            self.logger.error(f"Failed to start HTTP server: {e}")
+            import traceback
+
+            self.logger.error(f"Traceback: {traceback.format_exc()}")
+            raise
 
         self.logger.info(
             f"OAuth2 callback server started on http://localhost:{OAUTH2_CALLBACK_PORT}"
@@ -276,7 +314,7 @@ class OAuth2Authenticator:
         # Construct the OAuth2 authorization URL
         # For Wikimedia, it's typically https://en.wikipedia.org/w/rest.php/oauth2/authorize
         protocol = "https"
-        auth_endpoint = "/w/rest.php/oauth2/authorize"
+        auth_endpoint = "/api.php/oauth2/authorize"
 
         base_url = f"{protocol}://{self.host}{auth_endpoint}"
         return f"{base_url}?{urlencode(params)}"
@@ -295,13 +333,13 @@ class OAuth2Authenticator:
             "code_verifier": self.code_verifier,
         }
 
-        token_url = f"https://{self.host}/w/rest.php/oauth2/access_token"
+        token_url = f"https://{self.host}/api.php/oauth2/access_token"
 
         try:
             post_data = urllib.parse.urlencode(data).encode("utf-8")
             req = urllib.request.Request(token_url, data=post_data)
             req.add_header("Content-Type", "application/x-www-form-urlencoded")
-            req.add_header("User-Agent", "wikipediafs/1.0")
+            req.add_header("User-Agent", f"wikipediafs/{wikipediafs.__version__}")
 
             with urllib.request.urlopen(req) as response:
                 if response.getcode() == 200:
@@ -321,6 +359,10 @@ class OAuth2Authenticator:
 
         except Exception as e:
             self.logger.error(f"Error during token exchange: {e}")
+            import urllib.error
+
+            if isinstance(e, urllib.error.HTTPError):
+                self.logger.error(f"HTTP Status: {e.code}")
             return None
 
     def refresh_access_token(self, refresh_token):
@@ -335,13 +377,13 @@ class OAuth2Authenticator:
             "refresh_token": refresh_token,
         }
 
-        token_url = f"https://{self.host}/w/rest.php/oauth2/access_token"
+        token_url = f"https://{self.host}/api.php/oauth2/access_token"
 
         try:
             post_data = urllib.parse.urlencode(data).encode("utf-8")
             req = urllib.request.Request(token_url, data=post_data)
             req.add_header("Content-Type", "application/x-www-form-urlencoded")
-            req.add_header("User-Agent", "wikipediafs/1.0")
+            req.add_header("User-Agent", f"wikipediafs/{wikipediafs.__version__}")
 
             with urllib.request.urlopen(req) as response:
                 if response.getcode() == 200:
@@ -360,7 +402,13 @@ class OAuth2Authenticator:
                     return None
 
         except Exception as e:
-            self.logger.error(f"Error during token refresh: {e}")
+            self.logger.error(f"Error during token exchange: {e}")
+            import urllib.error
+
+            if isinstance(e, urllib.error.HTTPError):
+                self.logger.error(f"HTTP Status: {e.code}")
+            else:
+                self.logger.error(f"Non-HTTP error: {type(e).__name__}: {e}")
             return None
 
     def authenticate(self):
@@ -403,6 +451,11 @@ class OAuth2Authenticator:
 
             # Open browser for user authorization
             self.logger.info("Opening browser for OAuth2 authorization...")
+            self.logger.info(f"Host: {self.host}")
+            self.logger.info(f"Client ID: {OAUTH2_CLIENT_ID}")
+            self.logger.info(
+                f"Redirect URI: http://localhost:{OAUTH2_CALLBACK_PORT}/callback"
+            )
             self.logger.info(
                 f"If browser doesn't open automatically, visit: {auth_url}"
             )

@@ -42,7 +42,7 @@ if "HOME" not in os.environ:
                     home = spl[1]
             elif o not in ("noauto", "user", "auto", "nouser"):
                 arr.append(o)
-        sys.argv[last] = ','.join(arr)
+        sys.argv[last] = ",".join(arr)
 
         if home:
             os.environ["HOME"] = home
@@ -58,9 +58,15 @@ from wikipediafs.user import User
 from wikipediafs.logger import LOGGER
 from wikipediafs import __version__ as VERSION
 
+
 def main():
+    # Set FUSE Python API version for Python 3.13 compatibility
+    # Only set if using the standard fuse library, not fuse-python
+    if FUSE_SOURCE == "fuse":
+        os.environ["FUSE_PYTHON_API"] = "0.1"
+
     if len(sys.argv) < 2:
-        print('Usage: %s <mountpoint>' % sys.argv[0])
+        print("Usage: %s <mountpoint>" % sys.argv[0])
         exit(1)
 
     mountpoint = sys.argv[1]
@@ -75,45 +81,64 @@ def main():
 
     LOGGER.debug("Mountpoint: %s, Dirname: %s" % (mountpoint, dirname))
 
-    if dirname not in config.sites:
+    if dirname.encode("utf-8") not in config.sites:
         LOGGER.error("Site '%s' not found in configuration file." % dirname)
-        LOGGER.error("Available sites: %s" % ', '.join(config.sites.keys()))
+        LOGGER.error(
+            "Available sites: %s"
+            % ", ".join(
+                [
+                    key.decode() if isinstance(key, bytes) else key
+                    for key in config.sites.keys()
+                ]
+            )
+        )
         exit(1)
 
-    site = config.sites[dirname]
+    site = config.sites[dirname.encode("utf-8")]
+
+    # Convert byte values to strings for site configuration
+    site_config = {}
+    for key, value in site.items():
+        if isinstance(value, bytes):
+            site_config[key] = value.decode("utf-8")
+        else:
+            site_config[key] = value
 
     root = User(
-        username=site.get('username'),
-        password=site.get('password'),
-        host=site.get('host'),
-        basename=site.get('basename'),
-        https=site.get('https'),
-        port=site.get('port'),
-        domain=site.get('domain'),
-        httpauth_username=site.get('httpauth_username'),
-        httpauth_password=site.get('httpauth_password'),
-        consumer_token=site.get('consumer_token'),
-        consumer_secret=site.get('consumer_secret'),
-        access_token=site.get('access_token'),
-        access_secret=site.get('access_secret'),
-        logger=LOGGER
+        username=site_config.get("username"),
+        password=site_config.get("password"),
+        host=site_config.get("host"),
+        basename=site_config.get("basename"),
+        https=bool(site_config.get("https")),
+        port=site_config.get("port"),
+        domain=site_config.get("domain"),
+        httpauth_username=site_config.get("httpauth_username"),
+        httpauth_password=site_config.get("httpauth_password"),
+        consumer_token=site_config.get("consumer_token"),
+        consumer_secret=site_config.get("consumer_secret"),
+        access_token=site_config.get("access_token"),
+        access_secret=site_config.get("access_secret"),
+        logger=LOGGER,
     )
 
-    # Try OAuth2 authentication if no OAuth1 credentials are configured
-    if (not site.get('consumer_token') or not site.get('access_token')):
-        LOGGER.info("No OAuth1 credentials found, attempting OAuth2 authentication...")
+    # Try OAuth2 authentication only if no username/password
+    if not site.get("username"):
+        LOGGER.info("No username/password found, attempting OAuth2 authentication...")
         if not root.authenticate_oauth2():
-            LOGGER.error("OAuth2 authentication failed. You may need to configure OAuth1 credentials manually.")
+            LOGGER.error(
+                "OAuth2 authentication failed. You may need to configure OAuth1 credentials manually."
+            )
             exit(1)
-        else:
-            LOGGER.info("OAuth2 authentication successful!")
+    else:
+        LOGGER.info("Using username/password authentication")
 
     operations = WikipediaFSOperations()
     operations.set_root(root)
 
     Fuse(operations, mountpoint, foreground=True, nothreads=True)
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     try:
         main()
     except FuseError as detail:

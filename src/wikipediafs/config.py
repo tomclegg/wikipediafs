@@ -85,14 +85,11 @@ class Config:
             <domain>DOMAIN (if using LDAP/AD Authentication extension)</domain>
         </site>
         -->
-        <!--
-            Below a Mediawiki test site.
-            Feel free to use it!
-        -->
+        <!-- Example Wikipedia site configuration -->
         <site>
-            <dirname>mblondel.org</dirname>
-            <host>www.mblondel.org</host>
-            <basename>/mediawiki/index.php</basename>
+            <dirname>wikipedia-en</dirname>
+            <host>en.wikipedia.org</host>
+            <basename>/w/index.php</basename>
         </site>
     </sites>
 </wfs-config>
@@ -185,7 +182,18 @@ class Config:
                 else:
                     dic[ele] = None
 
-            self.sites[dic["dirname"]] = dic
+            # Convert dirname to bytes for dictionary key
+            dirname_bytes = dic["dirname"].encode("utf-8") if dic["dirname"] else None
+
+            # Convert all string values to bytes, but keep non-string values as-is
+            dic_bytes = {}
+            for key, value in dic.items():
+                if isinstance(value, str):
+                    dic_bytes[key] = value.encode("utf-8")
+                else:
+                    dic_bytes[key] = value
+
+            self.sites[dirname_bytes] = dic_bytes
 
     def __setCacheTimes(self):
         element = self.__config.getElementsByTagName("article-cache-time")

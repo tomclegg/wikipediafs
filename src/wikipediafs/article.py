@@ -228,7 +228,7 @@ class Article:
 
     def _get_with_mwclient(self):
         """Get article content using mwclient"""
-        page = self.site.pages[self.edit_page]
+        page = self.site.pages[self.name]
         self.logger.info("HTTP GET %s" % page)
 
         self.last_get = int(time.time())
@@ -267,7 +267,7 @@ class Article:
                 self.logger.warning("OAuth2 edit failed, falling back to mwclient")
 
         # Fall back to mwclient
-        page = self.site.pages[self.edit_page]
+        page = self.site.pages[self.name]
         response = page.edit(text, wpSummary)
 
         # forces the article to be get next time
