@@ -1,0 +1,6 @@
+*.pyc
+*~
+doc/*.1*
+*-info
+dist/
+build/
