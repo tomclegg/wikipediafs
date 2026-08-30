@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-
 # WikipediaFS
 # Copyright (C) 2005 - 2007 Mathieu Blondel
 # Copyright (C) 2016 - 2025 Matěj Cepl
