@@ -1,0 +1,136 @@
+<h1>mount.wikipediafs</h1>
+<p>A program to mount WikipediaFS, a filesystem that allows to view and edit Wikipedia articles as if they were real files.</p>
+<p><strong>Version:</strong> wikipediafs 0.5.0<br />
+<strong>Date:</strong> 2025-03-17<br />
+<strong>Manual section:</strong> 1<br />
+<strong>Manual group:</strong> Manual pager utils</p>
+<h2>SYNOPSIS</h2>
+<p><strong>mount.wikipediafs</strong> [<em>mountpoint</em>]</p>
+<h2>DESCRIPTION</h2>
+<p>This manual page documents the <strong>mount.wikipediafs</strong> command and general usage of WikipediaFS.</p>
+<p>WikipediaFS allows to view and edit Wikipedia articles as if they were real files. <strong>mount.wikipediafs</strong> mounts a WikipediaFS filesystem.</p>
+<p>To connect through an HTTP proxy, it is possible to use the <code>$http_proxy</code> environment variable.</p>
+<h2>CONFIGURATION</h2>
+<p>The first time WikipediaFS is run, an XML configuration file is generated in <code>~/.wikipediafs/config.xml</code>. It is possible to edit it later to add more Wikipedia or Mediawiki-based sites. Each site entry can define the following elements. Elements marked with an asterisk (*) are mandatory.</p>
+<ul>
+<li>
+<p><strong>dirname</strong>*
+Is the name of the directory through which you will access the site.</p>
+</li>
+<li>
+<p><strong>host</strong>*
+Is the host of the site. For Wikipedia, it will be <code>lang.wikipedia.org</code>.</p>
+</li>
+<li>
+<p><strong>basename</strong>*
+Is the base of urls used by the site. Most of the time, it will be <code>/dir/where/mediawiki/is/installed/index.php</code>. For Wikipedia, it will be <code>/w/index.php</code>.</p>
+</li>
+<li>
+<p><strong>username</strong> and <strong>password</strong>
+Enables to edit articles with ones login. This method is not recommended for Wikimedia sites. Please use OAuth instead.</p>
+</li>
+<li>
+<p><strong>httpauth_username</strong> and <strong>httpauth_password</strong>
+Can be used for Mediawiki sites protected with HTTP authentication (Apache's <code>.htaccess</code>).</p>
+</li>
+<li>
+<p><strong>https</strong>
+Use HTTPS instead of HTTP.</p>
+</li>
+<li>
+<p><strong>consumer_token</strong>, <strong>consumer_secret</strong>, <strong>access_token</strong>, <strong>access_secret</strong>
+Enables to edit articles using OAuth. This is the recommended authentication method for Wikimedia sites.</p>
+</li>
+</ul>
+<h3>OAuth Configuration</h3>
+<p>To use OAuth authentication, you need to obtain four credentials from the Wikimedia site you want to access:</p>
+<ul>
+<li><strong>Consumer Token (Key)</strong></li>
+<li><strong>Consumer Secret</strong></li>
+<li><strong>Access Token</strong></li>
+<li><strong>Access Secret</strong></li>
+</ul>
+<p>To obtain these credentials, follow these steps:</p>
+<ol>
+<li>Go to the <code>Special:OAuthConsumerRegistration</code> page on the central Wikimedia site: <a href="https://meta.wikimedia.org/wiki/Special:OAuthConsumerRegistration/propose/oauth2">https://meta.wikimedia.org/wiki/Special:OAuthConsumerRegistration/propose/oauth2</a></li>
+<li>Click on <strong>&quot;Create a new consumer&quot;</strong>.</li>
+<li>Fill in the application name, description, and other details.</li>
+<li>For the <strong>Callback URL</strong>, you can use <code>http://localhost:8080/</code>. Since WikipediaFS is a command-line application, this URL will not be used, but the form requires a valid URL.</li>
+<li>After registering the consumer, you will receive a <strong>Consumer Token</strong> and a <strong>Consumer Secret</strong>.</li>
+<li>To get the <strong>Access Token</strong> and <strong>Access Secret</strong>, you need to authorize the consumer. This is a manual process for a command-line application. You can use a tool like <code>mw-oauth-cli</code> to perform the authorization flow.</li>
+</ol>
+<p>Once you have the four credentials, add them to the corresponding site entry in your <code>~/.wikipediafs/config.xml</code> file:</p>
+<pre><code class="language-xml">&lt;site&gt;
+    &lt;dirname&gt;wikipedia-en&lt;/dirname&gt;
+    &lt;host&gt;en.wikipedia.org&lt;/host&gt;
+    &lt;basename&gt;/w/index.php&lt;/basename&gt;
+    &lt;consumer_token&gt;your_consumer_token_here&lt;/consumer_token&gt;
+    &lt;consumer_secret&gt;your_consumer_secret_here&lt;/consumer_secret&gt;
+    &lt;access_token&gt;your_access_token_here&lt;/access_token&gt;
+    &lt;access_secret&gt;your_access_secret_here&lt;/access_secret&gt;
+&lt;/site&gt;
+</code></pre>
+<h2>MOUNT</h2>
+<p><strong>mount.wikipediafs</strong> <em>mountpoint/</em></p>
+<p>To run <code>mount.wikipediafs</code> without root privileges, you may have to set the right permissions for <code>/usr/bin/fusermount</code> and <code>/dev/fuse</code> if your distribution has not already done it for you. For example,</p>
+<pre><code class="language-bash"># adduser your_username fuse
+# chmod 4750 /usr/bin/fusermount
+# chgrp fuse /dev/fuse /usr/bin/fusermount
+</code></pre>
+<p>(You may have to log out and log in again so that changes are taken into account.)</p>
+<h2>UNMOUNT</h2>
+<p><strong>fusermount</strong> -u <em>mountpoint/</em></p>
+<p>or simply</p>
+<p><strong>umount</strong> <em>mountpoint/</em></p>
+<h2>FSTAB</h2>
+<p>Alternatively, you can mount WikipediaFS through <code>fstab</code>.</p>
+<p>To do so, add this line to <code>/etc/fstab</code>:</p>
+<pre><code class="language-text">none /mnt/wfs/ wikipediafs noauto,nouser
+</code></pre>
+<p>Replace <code>noauto</code> by <code>auto</code> if you want WikipediaFS to be mounted at boot.</p>
+<p>Replace <code>nouser</code> by <code>user</code> if you want to allow simple users to use WikipediaFS.</p>
+<p>A symbolic link from <code>/usr/bin/mount.wikipediafs</code> to <code>/sbin/mount.wikipediafs</code> is needed if WikipediaFS is mounted through <code>fstab</code>.</p>
+<p>Then, traditional <code>mount</code> and <code>unmount</code> commands can be used with WikipediaFS.</p>
+<h2>SAMPLE USAGE</h2>
+<p>This section demonstrates possible usage of WikipediaFS via the command line, though it is also possible to use WikipediaFS with a graphical file explorer.</p>
+<p><code>$ mount /mnt/wfs/</code><br />
+WikipediaFS is now mounted in <code>/mnt/wfs/</code>.</p>
+<p><code>$ cd /mnt/wfs/</code><br />
+We are now at the WikipediaFS root.</p>
+<p><code>$ ls</code><br />
+<code>mblondel.org/</code><br />
+This directory has been defined in the configuration file.</p>
+<p><code>$ mkdir wikipedia-en/</code><br />
+WikipediaFS recognizes the &quot;site-lang&quot; pattern for the sites from the Wikimedia Foundation.</p>
+<p><code>$ ls</code><br />
+<code>mblondel.org/ wikipedia-en/</code></p>
+<p><code>$ ls wikipedia-en/</code><br />
+Nothing is listed because we have not used any file yet.</p>
+<p><code>$ cat wikipedia-en/Japan.mw | less</code><br />
+The Japan article is fetched on <code>en.wikipedia.org</code> and displayed. Note that the <code>.mw</code> extension is required.</p>
+<p><code>$ ls wikipedia-en/</code><br />
+<code>Japan.mw</code><br />
+<code>Japan.mw</code> is now listed because it has been accessed once.</p>
+<p><code>$ vi mblondel.org/Test.mw</code><br />
+An article can be edited with a text editor. Looking at the article with a web browser, the changes have been performed correctly. To give a summary to your changes, use <code>[[Summary: a sentence summary]]</code> in the body of the article. It will be removed before the article is saved.</p>
+<p><code>$ cp wikipedia-en/Japan.mw ~/Desktop/</code><br />
+This backups the online article to the local disk.</p>
+<p><code>$ cp wikipedia-en/Japan.mw mblondel.org/</code><br />
+This copies the <code>wikipedia-en</code> article to the <code>mblondel.org</code> entry.</p>
+<p><code>$ rm mblondel.org/Test.mw</code><br />
+This only removes the article from the directory, not from the site, hopefully.</p>
+<p><code>$ mkdir -p mblondel.org/Foo/Bar/</code></p>
+<p><code>$ vi mblondel.org/Foo/Bar/Code.mw</code><br />
+Subpages are supported. You need to create the directories first.</p>
+<h2>AUTHOR</h2>
+<p>This manual page was written by Mathieu Blondel.</p>
+<p>This manual page is (c) 2006-2007 of Mathieu Blondel and licensed under the terms of the GPLv2 or higher.</p>
+<p>Converted to Markdown by Matěj Cepl.</p>
+<p>This manual page is also (c) 2025-2026 of Matěj Cepl licensed under the same license.</p>
+<h2>SEE ALSO</h2>
+<p><strong>mount</strong>(8), <strong>fstab</strong>(5)</p>
+<h2>AUTHOR</h2>
+<p><strong>Mathieu Blondel</strong><br />
+Author.</p>
+<p><strong>Matěj Cepl</strong><br />
+Maintainer.</p>
