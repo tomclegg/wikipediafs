@@ -64,6 +64,11 @@ class User:
         self.oauth2_tokens = None
         self.oauth2_authenticator = None
 
+        # MediaWiki subpages are represented by explicitly created virtual
+        # directories. Article files use the .mw suffix to distinguish them
+        # from those directories.
+        self.directories = {"/"}
+
         # url pattern
         self.login_page = "%s?title=Special:Userlogin" % self.basename
         self.login_page += "&action=submit"
@@ -109,19 +114,37 @@ class User:
         return None
 
     def contents(self, path):
-        """Return list of files/directories in the given path"""
-        if path == "/":
-            # Return a simple list - this would be expanded based on actual needs
-            return []
-        return []
+        """Return virtual subdirectories previously created below path."""
+        prefix = path.rstrip("/") + "/"
+        children = set()
+        for directory in self.directories:
+            if directory.startswith(prefix):
+                child = directory[len(prefix):].split("/", 1)[0]
+                if child:
+                    children.add(child)
+        return sorted(children)
 
     def is_directory(self, path):
-        """Check if path is a directory"""
-        return path == "/"
+        """Check whether path is a known virtual directory."""
+        return (path.rstrip("/") or "/") in self.directories
 
     def is_file(self, path):
-        """Check if path is a file"""
-        return not self.is_directory(path) and len(path) > 1
+        """Check whether path names a MediaWiki source file."""
+        return path.endswith(".mw") and not self.is_directory(path)
+
+    def mkdir(self, path):
+        """Create a virtual directory used to represent a subpage prefix."""
+        self.directories.add(path.rstrip("/"))
+        return True
+
+    def rmdir(self, path):
+        """Remove an empty virtual directory."""
+        path = path.rstrip("/")
+        prefix = path + "/"
+        if any(directory.startswith(prefix) for directory in self.directories):
+            return False
+        self.directories.discard(path)
+        return True
 
     def mode(self, path):
         """Return file/directory mode/permissions"""
@@ -162,10 +185,9 @@ class User:
         import wikipediafs.article as article_module
 
         # Extract article name from path
-        if path.startswith("/"):
-            article_name = path[1:]  # Remove leading slash
-        else:
-            article_name = path
+        article_name = path.lstrip("/")
+        if article_name.endswith(".mw"):
+            article_name = article_name[:-3]
 
         # Create article with all necessary parameters
         article = article_module.Article(

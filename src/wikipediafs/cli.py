@@ -16,12 +16,19 @@
 # with this program; if not, write to the Free Software Foundation, Inc.,
 # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
+import logging
 import os
+import shutil
+import signal
+import subprocess
 import sys
+import threading
 from sys import exit
 
 try:
+    import fuse
     from fuse import Fuse, FuseError
+    fuse.fuse_python_api = (0, 2)
 except ImportError:
     print("The Python bindings for fuse do not seem to be installed.")
     print("Please install fuse-python 0.2 or later.")
@@ -59,12 +66,79 @@ from wikipediafs.logger import LOGGER
 from wikipediafs import __version__ as VERSION
 
 
-def main():
-    # Set FUSE Python API version for Python 3.13 compatibility
-    # Only set if using the standard fuse library, not fuse-python
-    if FUSE_SOURCE == "fuse":
-        os.environ["FUSE_PYTHON_API"] = "0.1"
+class WikipediaFuse(Fuse):
+    """Adapt fusepy-style operations to the python-fuse 1.x API."""
 
+    _adapted_operations = {
+        "create",
+        "flush",
+        "fsync",
+        "getattr",
+        "open",
+        "read",
+        "readdir",
+        "release",
+        "write",
+    }
+
+    def __init__(self, operations):
+        super().__init__()
+        self.operations = operations
+        for operation_name in self._attrs:
+            if (
+                operation_name not in self._adapted_operations
+                and hasattr(operations, operation_name)
+            ):
+                operation = getattr(operations, operation_name)
+                setattr(self, operation_name, self._normalize_paths(operation))
+
+    @staticmethod
+    def _path(path):
+        if isinstance(path, bytes):
+            return path.decode("utf-8")
+        return path
+
+    @classmethod
+    def _normalize_paths(cls, operation):
+        def normalized(*args, **kwargs):
+            args = tuple(cls._path(arg) for arg in args)
+            return operation(*args, **kwargs)
+
+        return normalized
+
+    def getattr(self, path):
+        values = self.operations.getattr(self._path(path))
+        return fuse.Stat(**values)
+
+    def readdir(self, path, offset):
+        names = self.operations.readdir(self._path(path), offset)
+        return [fuse.Direntry(self._path(name)) for name in names]
+
+    def open(self, path, flags):
+        self.operations.open(self._path(path), flags)
+        return 0
+
+    def create(self, path, mode, *args):
+        self.operations.create(self._path(path), mode)
+        return 0
+
+    def read(self, path, size, offset):
+        return self.operations.read(self._path(path), size, offset, None)
+
+    def write(self, path, data, offset):
+        return self.operations.write(self._path(path), data, offset, None)
+
+    def flush(self, path):
+        return self.operations.flush(self._path(path), None)
+
+    def release(self, path, flags):
+        return self.operations.release(self._path(path), None)
+
+    def fsync(self, path, datasync):
+        return self.operations.fsync(self._path(path), datasync, None)
+
+
+def main():
     if len(sys.argv) < 2:
         print("Usage: %s <mountpoint>" % sys.argv[0])
         exit(1)
@@ -79,30 +153,24 @@ def main():
 
     config = Config()
 
+    if config.debug_mode and not any(
+        getattr(handler, "wikipediafs_console", False) for handler in LOGGER.handlers
+    ):
+        console_handler = logging.StreamHandler()
+        console_handler.wikipediafs_console = True
+        console_handler.setFormatter(
+            logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+        )
+        LOGGER.addHandler(console_handler)
+
     LOGGER.debug("Mountpoint: %s, Dirname: %s" % (mountpoint, dirname))
 
-    if dirname.encode("utf-8") not in config.sites:
+    if dirname not in config.sites:
         LOGGER.error("Site '%s' not found in configuration file." % dirname)
-        LOGGER.error(
-            "Available sites: %s"
-            % ", ".join(
-                [
-                    key.decode() if isinstance(key, bytes) else key
-                    for key in config.sites.keys()
-                ]
-            )
-        )
+        LOGGER.error("Available sites: %s" % ", ".join(config.sites))
         exit(1)
 
-    site = config.sites[dirname.encode("utf-8")]
-
-    # Convert byte values to strings for site configuration
-    site_config = {}
-    for key, value in site.items():
-        if isinstance(value, bytes):
-            site_config[key] = value.decode("utf-8")
-        else:
-            site_config[key] = value
+    site_config = config.sites[dirname]
 
     root = User(
         username=site_config.get("username"),
@@ -122,7 +190,7 @@ def main():
     )
 
     # Try OAuth2 authentication only if no username/password
-    if not site.get("username"):
+    if not site_config.get("username"):
         LOGGER.info("No username/password found, attempting OAuth2 authentication...")
         if not root.authenticate_oauth2():
             LOGGER.error(
@@ -135,7 +203,43 @@ def main():
     operations = WikipediaFSOperations()
     operations.set_root(root)
 
-    Fuse(operations, mountpoint, foreground=True, nothreads=True)
+    # python-fuse 1.x expects filesystem callbacks on the Fuse instance and
+    # parses mount options separately from construction.
+    fuse_app = WikipediaFuse(operations)
+    fuse_app.multithreaded = False
+    fuse_app.parse([mountpoint, "-f"])
+
+    interrupt_set = {signal.SIGINT}
+    previous_signal_mask = signal.pthread_sigmask(signal.SIG_BLOCK, interrupt_set)
+
+    def wait_for_interrupt():
+        signal.sigwait(interrupt_set)
+        for lazy in (False, True):
+            option = "-uz" if lazy else "-u"
+            for command in ("fusermount", "fusermount3"):
+                executable = shutil.which(command)
+                if executable is None:
+                    continue
+                try:
+                    result = subprocess.run(
+                        [executable, option, mountpoint],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        check=False,
+                        timeout=2,
+                    )
+                except subprocess.TimeoutExpired:
+                    continue
+                if result.returncode == 0:
+                    os._exit(130)
+        os._exit(130)
+
+    interrupt_thread = threading.Thread(target=wait_for_interrupt, daemon=True)
+    interrupt_thread.start()
+    try:
+        fuse_app.main()
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous_signal_mask)
 
 
 if __name__ == "__main__":

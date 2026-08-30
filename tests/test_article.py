@@ -45,6 +45,11 @@ class TestArticle(unittest.TestCase):
         destructive = False
         art = Article(title, **self.params)
         self.assertEqual(art.get(), "This is a test article.")
+        mock_site.login.assert_called_once_with(
+            username="testuser",
+            password="testpassword",
+            domain=None,
+        )
 
         if destructive:
             art.set("Test ! (%s)" % str(random.random()))

@@ -182,18 +182,7 @@ class Config:
                 else:
                     dic[ele] = None
 
-            # Convert dirname to bytes for dictionary key
-            dirname_bytes = dic["dirname"].encode("utf-8") if dic["dirname"] else None
-
-            # Convert all string values to bytes, but keep non-string values as-is
-            dic_bytes = {}
-            for key, value in dic.items():
-                if isinstance(value, str):
-                    dic_bytes[key] = value.encode("utf-8")
-                else:
-                    dic_bytes[key] = value
-
-            self.sites[dirname_bytes] = dic_bytes
+            self.sites[dic["dirname"]] = dic
 
     def __setCacheTimes(self):
         element = self.__config.getElementsByTagName("article-cache-time")

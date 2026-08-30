@@ -20,7 +20,7 @@ import os
 import stat
 import errno
 import time
-from io import StringIO
+from io import BytesIO
 
 try:
     from fuse import Operations, FuseOSError
@@ -29,9 +29,9 @@ except ImportError:
     class Operations(object):
         pass
 
-    class FuseOSError(Exception):
+    class FuseOSError(OSError):
         def __init__(self, errno):
-            self.errno = errno
+            super().__init__(errno, os.strerror(errno))
 
 from wikipediafs.logger import LOGGER
 
@@ -48,6 +48,7 @@ class WikipediaFSOperations(Operations):
         self.dirs = {}
         self.open_mode = None
         self.files = {}
+        self.dirty_files = set()
         self.fd = 0
 
     def set_dir(self, path, directory):
@@ -70,12 +71,13 @@ class WikipediaFSOperations(Operations):
 
     def get_file_buf(self, path):
         if path not in self.files:
-            self.files[path] = StringIO()
+            self.files[path] = BytesIO()
         return self.files[path]
 
     def remove_file_buf(self, path):
         if path in self.files:
             self.files.pop(path)
+        self.dirty_files.discard(path)
 
     def has_file_buf(self, path):
         return path in self.files
@@ -101,13 +103,12 @@ class WikipediaFSOperations(Operations):
         LOGGER.debug("getattr %s" % path)
 
         d = self.get_dir(path)
-        print(f"getattr: d = {d}")
         st = dict(st_uid=os.getuid(), st_gid=os.getgid())
 
         if path in self.files:
             st['st_mode'] = stat.S_IFREG | 0o666
             st['st_nlink'] = 1
-            st['st_size'] = 0
+            st['st_size'] = len(self.files[path].getvalue())
         elif not self.is_valid_file(path):
             raise FuseOSError(errno.ENOENT)
         elif d.is_directory(path):
@@ -162,10 +163,11 @@ class WikipediaFSOperations(Operations):
 
         if self.is_valid_file(path):
             d = self.get_dir(path)
-            txt = d.read_file(path)
-            buf.write(txt)
+            text = d.read_file(path)
+            buf.write(text.encode("utf-8"))
 
         buf.truncate(length)
+        self.dirty_files.add(path)
 
     def open(self, path, flags):
         LOGGER.debug("open %s %d" % (path, flags))
@@ -174,8 +176,8 @@ class WikipediaFSOperations(Operations):
             if self.is_valid_file(path):
                 buf = self.get_file_buf(path)
                 d = self.get_dir(path)
-                txt = d.read_file(path)
-                buf.write(txt)
+                text = d.read_file(path)
+                buf.write(text.encode("utf-8"))
         self.fd += 1
         return self.fd
 
@@ -196,32 +198,39 @@ class WikipediaFSOperations(Operations):
 
         buf = self.get_file_buf(path)
 
+        if isinstance(data, str):
+            data = data.encode("utf-8")
         buf.seek(offset)
         buf.write(data)
+        self.dirty_files.add(path)
         return len(data)
 
     def fsync(self, path, datasync, fh):
         LOGGER.info("Fsync %s %s" % (path, datasync))
         return self.flush(path, fh)
 
+    def _commit(self, path):
+        if path not in self.dirty_files or not self.is_valid_file(path):
+            return
+
+        # A single close can call fsync, flush, and release. Mark the buffer
+        # clean before submitting it so a failed edit is not retried by every
+        # callback in that sequence.
+        self.dirty_files.discard(path)
+        buf = self.get_file_buf(path)
+        directory = self.get_dir(path)
+        success = directory.write_to(path, buf.getvalue().decode("utf-8"))
+        if not success:
+            raise FuseOSError(errno.EIO)
+
     def flush(self, path, fh):
         LOGGER.debug("flush %s" % path)
-
-        if self.open_mode == self.WRITE and self.is_valid_file(path):
-            buf = self.get_file_buf(path)
-            d = self.get_dir(path)
-            success = d.write_to(path, buf.getvalue())
-            if not success:
-                raise FuseOSError(errno.EIO)
+        self._commit(path)
         return 0
 
     def release(self, path, fh):
         LOGGER.debug("release %s" % path)
-
-        if self.open_mode == self.WRITE and self.is_valid_file(path):
-            buf = self.get_file_buf(path)
-            d = self.get_dir(path)
-            d.write_to(path, buf.getvalue())
+        self._commit(path)
 
         if self.is_valid_file(path):
             self.remove_file_buf(path)
@@ -275,13 +284,13 @@ class WikipediaFSOperations(Operations):
         if self.is_valid_file(old) and d.is_file(old):
             if not self.is_valid_file(new):
                 buf = self.get_file_buf(new)
-                buf.write(d.read_file(old))
+                buf.write(d.read_file(old).encode("utf-8"))
             else:
                 pass
         elif not self.is_valid_file(old):
             if self.is_valid_file(new) and d.is_file(new):
                 buf = self.get_file_buf(old)
-                ret = d.write_to(new, buf.getvalue())
+                ret = d.write_to(new, buf.getvalue().decode("utf-8"))
                 self.open_mode = None
                 self.remove_file_buf(old)
                 if not ret:

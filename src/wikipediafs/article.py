@@ -66,6 +66,9 @@ class Article:
         self.consumer_secret = consumer_secret
         self.access_token = access_token
         self.access_secret = access_secret
+        self.domain = domain
+        self.username = username
+        self.password = password
         self.cache_time = cache_time
         self.logger = logger
         self.__site = None
@@ -121,12 +124,19 @@ class Article:
                     access_secret=self.access_secret,
                 )
             else:
-                # For OAuth2, we'll need to implement direct API calls
-                # For now, create a basic mwclient site for read-only operations
-                self.__site = mwclient.Site(self.host, clients_useragent=user_agent)
+                httpauth = None
                 if self.httpauth_username and self.httpauth_password:
-                    self.__site.clientlogin(
-                        username=self.httpauth_username, password=self.httpauth_password
+                    httpauth = (self.httpauth_username, self.httpauth_password)
+                self.__site = mwclient.Site(
+                    self.host,
+                    clients_useragent=user_agent,
+                    httpauth=httpauth,
+                )
+                if self.username and self.password:
+                    self.__site.login(
+                        username=self.username,
+                        password=self.password,
+                        domain=self.domain,
                     )
 
         return self.__site
