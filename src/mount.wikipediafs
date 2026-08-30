@@ -66,12 +66,20 @@ def main():
         exit(1)
 
     mountpoint = sys.argv[1]
+
+    # Convert mountpoint to absolute path to handle relative paths correctly
+    if not os.path.isabs(mountpoint):
+        mountpoint = os.path.abspath(mountpoint)
+
     dirname = os.path.basename(mountpoint)
 
     config = Config()
 
+    LOGGER.debug("Mountpoint: %s, Dirname: %s" % (mountpoint, dirname))
+
     if dirname not in config.sites:
         LOGGER.error("Site '%s' not found in configuration file." % dirname)
+        LOGGER.error("Available sites: %s" % ', '.join(config.sites.keys()))
         exit(1)
 
     site = config.sites[dirname]
@@ -92,6 +100,15 @@ def main():
         access_secret=site.get('access_secret'),
         logger=LOGGER
     )
+
+    # Try OAuth2 authentication if no OAuth1 credentials are configured
+    if (not site.get('consumer_token') or not site.get('access_token')):
+        LOGGER.info("No OAuth1 credentials found, attempting OAuth2 authentication...")
+        if not root.authenticate_oauth2():
+            LOGGER.error("OAuth2 authentication failed. You may need to configure OAuth1 credentials manually.")
+            exit(1)
+        else:
+            LOGGER.info("OAuth2 authentication successful!")
 
     operations = WikipediaFSOperations()
     operations.set_root(root)
