@@ -15,8 +15,8 @@
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# with this program; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
 import re, os, time
 import urllib.parse
@@ -29,7 +29,8 @@ class Article:
     Gets and sets an article.
     """
 
-    def __init__(self,
+    def __init__(
+                 self,
                  name,
                  host,
                  basename,
@@ -37,6 +38,10 @@ class Article:
                  port=None,
                  httpauth_username=None,
                  httpauth_password=None,
+                 consumer_token=None,
+                 consumer_secret=None,
+                 access_token=None,
+                 access_secret=None,
                  cache_time = 30,
                  # logger is passed as an argument so that Article remains
                  # an independant class
@@ -57,6 +62,10 @@ class Article:
         self.port = port
         self.httpauth_username = httpauth_username
         self.httpauth_password = httpauth_password
+        self.consumer_token = consumer_token
+        self.consumer_secret = consumer_secret
+        self.access_token = access_token
+        self.access_secret = access_secret
         self.cache_time = cache_time
         self.logger = logger
         self.__site = None
@@ -95,9 +104,19 @@ class Article:
     def site(self):
         if self.__site is None:
             user_agent = f'wikipediafs/{wikipediafs.__version__} ({wikipediafs.__maintainer__})'
-            self.__site = mwclient.Site(self.host, clients_useragent=user_agent)
-            if self.httpauth_username and self.httpauth_password:
-                self.__site.clientlogin(username=self.httpauth_username, password=self.httpauth_password)
+            if self.consumer_token and self.consumer_secret and self.access_token and self.access_secret:
+                self.__site = mwclient.Site(
+                    self.host,
+                    clients_useragent=user_agent,
+                    consumer_token=self.consumer_token,
+                    consumer_secret=self.consumer_secret,
+                    access_token=self.access_token,
+                    access_secret=self.access_secret
+                )
+            else:
+                self.__site = mwclient.Site(self.host, clients_useragent=user_agent)
+                if self.httpauth_username and self.httpauth_password:
+                    self.__site.clientlogin(username=self.httpauth_username, password=self.httpauth_password)
 
         return self.__site
 

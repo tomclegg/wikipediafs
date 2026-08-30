@@ -13,8 +13,8 @@
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# with this program; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
 import os
 from xml.dom import minidom
@@ -53,6 +53,10 @@ class Config:
             <httpauth_username>Username</httpauth_username>
             <httpauth_password>Password</httpauth_password>
             <cookie_str>cookie_name=cookie_value</cookie_str>
+            <consumer_token>your_consumer_token_here</consumer_token>
+            <consumer_secret>your_consumer_secret_here</consumer_secret>
+            <access_token>your_access_token_here</access_token>
+            <access_secret>your_access_secret_here</access_secret>
             <domain>DOMAIN (if using LDAP/AD Authentication extension)</domain>
         </site>
         -->
@@ -110,12 +114,14 @@ class Config:
         for site in sites:
              dic = {}
              for ele in ("dirname", "host", "basename", "username",
-             "password", "https", "port", "domain", "httpauth_username",
-             "httpauth_password", "cookie_str"):
+                         "password", "https", "port", "domain",
+                         "httpauth_username", "httpauth_password",
+                         "cookie_str", "consumer_token", "consumer_secret",
+                         "access_token", "access_secret"):
                 node = site.getElementsByTagName(ele)
                 if node.length == 1:
                     if node[0].firstChild:
-                        dic[ele] = node[0].firstChild.nodeValue.encode("utf-8")
+                        dic[ele] = node[0].firstChild.nodeValue
                     else:
                         dic[ele] = True # for elements like <https />
                 else:

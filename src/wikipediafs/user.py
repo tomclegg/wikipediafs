@@ -13,8 +13,8 @@
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# with this program; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
 from wikipediafs.logger import printlog
 
@@ -33,6 +33,10 @@ class User:
                  domain=None,
                  httpauth_username=None,
                  httpauth_password=None,
+                 consumer_token=None,
+                 consumer_secret=None,
+                 access_token=None,
+                 access_secret=None,
                  logger = None,
                  # Not actually needed, just here for compatibility
                  name=None,
@@ -48,6 +52,10 @@ class User:
         self.domain = domain
         self.httpauth_username = httpauth_username
         self.httpauth_password = httpauth_password
+        self.consumer_token = consumer_token
+        self.consumer_secret = consumer_secret
+        self.access_token = access_token
+        self.access_secret = access_secret
         self.logger = logger
 
         # url pattern

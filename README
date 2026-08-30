@@ -3,6 +3,14 @@ WikipediaFS
 
 View and edit Wikipedia articles as if they were real files.
 
+Features
+--------
+
+* OAuth2 authentication with PKCE flow for enhanced security
+* Browser integration for seamless OAuth2 authorization
+* Token persistence and automatic refresh
+* Fallback support: OAuth2 → OAuth1 → unauthenticated
+
 Requirements
 ------------
 

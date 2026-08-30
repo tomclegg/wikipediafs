@@ -101,6 +101,7 @@ class WikipediaFSOperations(Operations):
         LOGGER.debug("getattr %s" % path)
 
         d = self.get_dir(path)
+        print(f"getattr: d = {d}")
         st = dict(st_uid=os.getuid(), st_gid=os.getgid())
 
         if path in self.files:

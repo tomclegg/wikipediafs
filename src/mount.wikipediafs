@@ -86,6 +86,10 @@ def main():
         domain=site.get('domain'),
         httpauth_username=site.get('httpauth_username'),
         httpauth_password=site.get('httpauth_password'),
+        consumer_token=site.get('consumer_token'),
+        consumer_secret=site.get('consumer_secret'),
+        access_token=site.get('access_token'),
+        access_secret=site.get('access_secret'),
         logger=LOGGER
     )
 
