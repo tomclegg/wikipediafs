@@ -119,7 +119,7 @@ class User:
         children = set()
         for directory in self.directories:
             if directory.startswith(prefix):
-                child = directory[len(prefix):].split("/", 1)[0]
+                child = directory[len(prefix) :].split("/", 1)[0]
                 if child:
                     children.add(child)
         return sorted(children)

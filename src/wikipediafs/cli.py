@@ -28,6 +28,7 @@ from sys import exit
 try:
     import fuse
     from fuse import Fuse, FuseError
+
     fuse.fuse_python_api = (0, 2)
 except ImportError:
     print("The Python bindings for fuse do not seem to be installed.")
@@ -85,9 +86,8 @@ class WikipediaFuse(Fuse):
         super().__init__()
         self.operations = operations
         for operation_name in self._attrs:
-            if (
-                operation_name not in self._adapted_operations
-                and hasattr(operations, operation_name)
+            if operation_name not in self._adapted_operations and hasattr(
+                operations, operation_name
             ):
                 operation = getattr(operations, operation_name)
                 setattr(self, operation_name, self._normalize_paths(operation))

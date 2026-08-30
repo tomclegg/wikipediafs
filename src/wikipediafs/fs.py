@@ -33,6 +33,7 @@ except ImportError:
         def __init__(self, errno):
             super().__init__(errno, os.strerror(errno))
 
+
 from wikipediafs.logger import LOGGER
 
 
@@ -55,14 +56,14 @@ class WikipediaFSOperations(Operations):
         self.dirs[path] = directory
 
     def set_root(self, directory):
-        self.set_dir('/', directory)
+        self.set_dir("/", directory)
 
     def get_dir(self, path):
         # Selects fs object on which we will call is_file, is_directory,
         # contents, etc
         dirname = os.path.dirname(path)
 
-        if path == '/' and '/' not in self.dirs:
+        if path == "/" and "/" not in self.dirs:
             raise FuseOSError(errno.ENOENT)
         elif dirname in self.dirs:
             return self.dirs[dirname]
@@ -91,8 +92,9 @@ class WikipediaFSOperations(Operations):
                 return False
             elif name.endswith("~"):  # swap file too
                 return False
-            elif name.startswith("#") or name.startswith("s.") or \
-                    name.startswith("p."):  # emacs
+            elif (
+                name.startswith("#") or name.startswith("s.") or name.startswith("p.")
+            ):  # emacs
                 return False
             else:
                 return True
@@ -106,19 +108,19 @@ class WikipediaFSOperations(Operations):
         st = dict(st_uid=os.getuid(), st_gid=os.getgid())
 
         if path in self.files:
-            st['st_mode'] = stat.S_IFREG | 0o666
-            st['st_nlink'] = 1
-            st['st_size'] = len(self.files[path].getvalue())
+            st["st_mode"] = stat.S_IFREG | 0o666
+            st["st_nlink"] = 1
+            st["st_size"] = len(self.files[path].getvalue())
         elif not self.is_valid_file(path):
             raise FuseOSError(errno.ENOENT)
         elif d.is_directory(path):
-            st['st_mode'] = stat.S_IFDIR | d.mode(path)
-            st['st_nlink'] = 2
+            st["st_mode"] = stat.S_IFDIR | d.mode(path)
+            st["st_nlink"] = 2
         elif d.is_file(path):
-            st['st_mode'] = stat.S_IFREG | d.mode(path)
-            st['st_nlink'] = 1
-            st['st_size'] = d.size(path)
-            st['st_mtime'] = d.mtime(path)
+            st["st_mode"] = stat.S_IFREG | d.mode(path)
+            st["st_nlink"] = 1
+            st["st_size"] = d.size(path)
+            st["st_mtime"] = d.mtime(path)
         else:
             raise FuseOSError(errno.ENOENT)
         return st
@@ -136,7 +138,7 @@ class WikipediaFSOperations(Operations):
         if dirs is None:
             dirs = []
 
-        return ['.', '..'] + [r for r in dirs]
+        return [".", ".."] + [r for r in dirs]
 
     def mknod(self, path, mode, dev):
         LOGGER.debug("mknod %s %d %s" % (path, mode, dev))

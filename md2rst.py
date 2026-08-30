@@ -2,8 +2,9 @@
 import sys
 import re
 
+
 def convert_md_to_rst(md_path, rst_path):
-    with open(md_path, 'r', encoding='utf-8') as f:
+    with open(md_path, "r", encoding="utf-8") as f:
         lines = f.readlines()
 
     rst_lines = []
@@ -58,7 +59,10 @@ def convert_md_to_rst(md_path, rst_path):
             continue
 
         # Convert metadata fields
-        metadata_match = re.match(r'^\*\*(Version|Date|Manual section|Manual group):\*\*\s*(.*)$', line_stripped)
+        metadata_match = re.match(
+            r"^\*\*(Version|Date|Manual section|Manual group):\*\*\s*(.*)$",
+            line_stripped,
+        )
         if metadata_match:
             field, val = metadata_match.groups()
             rst_lines.append(f":{field}: {val}\n")
@@ -67,17 +71,18 @@ def convert_md_to_rst(md_path, rst_path):
         # Convert inline styles
         # Double backticks for inline code
         # Markdown `code` -> RST ``code``
-        # We need to make sure we don't double up existing double backticks or mess up triple ones.
+        # We need to make sure we don't double up existing double
+        # backticks or mess up triple ones.
         processed_line = line
-        processed_line = re.sub(r'(?<!`)(`)([^`\n]+)\1(?!`)', r'$$\2$$', processed_line)
-        processed_line = processed_line.replace('$$', '``')
+        processed_line = re.sub(r"(?<!`)(`)([^`\n]+)\1(?!`)", r"$$\2$$", processed_line)
+        processed_line = processed_line.replace("$$", "``")
 
         # Convert bold **text** to RST **text** (same)
         # Convert **bold**(num) to RST **bold**\ (num) for man links
-        processed_line = re.sub(r'\*\*([^*]+)\*\*\(', r'**\1**\\ (', processed_line)
+        processed_line = re.sub(r"\*\*([^*]+)\*\*\(", r"**\1**\\ (", processed_line)
 
         # Convert link <url> to url
-        processed_line = re.sub(r'<(https?://[^>]+)>', r'\1', processed_line)
+        processed_line = re.sub(r"<(https?://[^>]+)>", r"\1", processed_line)
 
         # Convert line breaks <br /> to spaces/newline
         processed_line = processed_line.replace("<br />", "  ")
@@ -88,10 +93,11 @@ def convert_md_to_rst(md_path, rst_path):
     final_rst = "".join(rst_lines)
 
     # Write out the rst file
-    with open(rst_path, 'w', encoding='utf-8') as f:
+    with open(rst_path, "w", encoding="utf-8") as f:
         f.write(final_rst)
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     if len(sys.argv) < 3:
         print("Usage: md2rst.py input.md output.rst")
         sys.exit(1)
