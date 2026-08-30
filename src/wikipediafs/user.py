@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 # WikipediaFS
 # Copyright (C) 2005 - 2007 Mathieu Blondel
 # Copyright (C) 2016 - 2025 Matěj Cepl
@@ -18,9 +16,7 @@
 # with this program; if not, write to the Free Software Foundation, Inc.,
 # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
-import urllib.request, urllib.parse, urllib.error, re
-from .http import ExtendedHTTPConnection
-from .logger import printlog
+from wikipediafs.logger import printlog
 
 class User:
     """
@@ -57,36 +53,3 @@ class User:
         # url pattern
         self.login_page = "%s?title=Special:Userlogin" % self.basename
         self.login_page += "&action=submit"
-
-
-if __name__ == "__main__":
-    import sys
-    import getpass
-    import logging
-
-    if len(sys.argv) < 4:
-        print("python user.py host urlbase username ")
-    else:
-        if len(sys.argv) == 4:
-            https = False
-        else:
-            https = True
-
-        logger = logging.getLogger("mydebuglogger")
-        logger.setLevel(logging.DEBUG)
-        hdlr = logging.StreamHandler()
-        hdlr.setLevel(logging.DEBUG)
-        formatter = logging.Formatter('%(asctime)s %(levelname)s %(message)s')
-        hdlr.setFormatter(formatter)
-        logger.addHandler(hdlr)
-
-        params = {
-            "host" : sys.argv[1], # e.g. www.mblondel.org
-            "basename" : sys.argv[2], # e.g. /mediawiki/index.php
-            "https" : https,
-            "logger": logger
-        }
-
-        password = getpass.getpass()
-
-        user = User(sys.argv[3], password, **params)

@@ -19,6 +19,7 @@
 # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
 import re, os, time
+import urllib.parse
 import mwclient
 
 import wikipediafs
@@ -93,7 +94,7 @@ class Article:
     @property
     def site(self):
         if self.__site is None:
-            user_agent = f'wikipediafs/{wikipediafs.__version__} ({wikipediafs.__maintainer__}})'
+            user_agent = f'wikipediafs/{wikipediafs.__version__} ({wikipediafs.__maintainer__})'
             self.__site = mwclient.Site(self.host, clients_useragent=user_agent)
             if self.httpauth_username and self.httpauth_password:
                 self.__site.clientlogin(username=self.httpauth_username, password=self.httpauth_password)
@@ -108,7 +109,7 @@ class Article:
         # Do not get article if cache is still ok
         if int(time.time()) - self.last_get > self.cache_time:
             page = self.site.pages[self.edit_page]
-            logger.info("HTTP GET %s" % page)
+            self.logger.info("HTTP GET %s" % page)
 
             self.last_get = int(time.time())
 
@@ -131,7 +132,7 @@ class Article:
 
         # FIXME I don’t know how to get summary/commit message, when we are not interactive
         # Looking for a [[Summary:*]]
-        regexp = '((\[\[)((s|S)ummary:)(.*)(\]\])(( )*\n)?)'
+        regexp = r'((\[\[)((s|S)ummary:)(.*)(\]\])(( )*\n)?)'
         summary = re.search(regexp, text)
         if summary is not None:
             wpSummary = summary.group(5)
@@ -158,40 +159,3 @@ class Article:
         else:
             self.logger.debug("article.set: Returning false.\n")
             return False
-
-
-if __name__ == "__main__":
-    import random
-    import sys
-    from user import User
-    from logger import LOGGER
-
-    params = {
-        "host" : "www.mblondel.org",
-        "basename" : "/mediawiki/index.php",
-        "https" : True,
-        "logger": LOGGER
-    }
-    title = "Test"
-    destructive = True
-
-    if True:
-        params["host"], params["basename"] = sys.argv[1], sys.argv[2]
-        user = User(sys.argv[3], sys.argv[4], **params)
-        title = sys.argv[5]
-        destructive = False
-    elif len(sys.argv) == 3:
-        # Uses username and password if passed
-        user = User(sys.argv[1], sys.argv[2], **params)
-    elif len(sys.argv) == 5:
-        # Same as above + http auth
-        params["httpauth_username"] = sys.argv[3]
-        params["httpauth_password"] = sys.argv[4]
-
-        user = User(sys.argv[1], sys.argv[2], **params)
-
-    art = Article(title, **params)
-    print(art.get())
-
-    if destructive:
-        art.set("Test ! (%s)" % str(random.random()))

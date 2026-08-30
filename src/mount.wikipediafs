@@ -15,56 +15,87 @@
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# with this program; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
 import os
 import sys
 from sys import exit
 
-# Home of the project is on https://github.com/libfuse/python-fuse
 try:
-    from fuse import FuseError
-except:
+    from fuse import Fuse, FuseError
+except ImportError:
     print("The Python bindings for fuse do not seem to be installed.")
     print("Please install fuse-python 0.2 or later.")
     exit(1)
-    
+
 # When WFS is mounted with fstab, HOME is not defined...
 # We have to deal with this since we need HOME for the config and the log.
 if "HOME" not in os.environ:
-    last = len(sys.argv) - 1
-    mountoptions = sys.argv[last]
-    arr = []
-    home = None
-    for o in mountoptions.split(","):
-        if o[0:5] == "home=":
-            spl = o.split("=")
-            if len(spl) == 2:
-                home = spl[1]
-        elif o != "noauto" and o != "user" and o != "auto" and o != "nouser":
-            arr.append(o)
-    sys.argv[last] = ','.join(arr)
+    if len(sys.argv) > 1:
+        last = len(sys.argv) - 1
+        mountoptions = sys.argv[last]
+        arr = []
+        home = None
+        for o in mountoptions.split(","):
+            if o.startswith("home="):
+                spl = o.split("=")
+                if len(spl) == 2:
+                    home = spl[1]
+            elif o not in ("noauto", "user", "auto", "nouser"):
+                arr.append(o)
+        sys.argv[last] = ','.join(arr)
 
-    if home:    
-        os.environ["HOME"] = home
-    elif "USER" in os.environ:
-        if os.environ["USER"] == "root":
-            os.environ["HOME"] = "/root/"
-        else:
-            os.environ["HOME"] = "/home/%s/" % os.environ["USER"]
+        if home:
+            os.environ["HOME"] = home
+        elif "USER" in os.environ:
+            if os.environ["USER"] == "root":
+                os.environ["HOME"] = "/root/"
+            else:
+                os.environ["HOME"] = "/home/%s/" % os.environ["USER"]
 
-from wikipediafs.fs import WikipediaFS
+from wikipediafs.fs import WikipediaFSOperations
+from wikipediafs.config import Config
+from wikipediafs.user import User
+from wikipediafs.logger import LOGGER
 from wikipediafs import __version__ as VERSION
-   
-try:
-    server = WikipediaFS(version="%prog " + VERSION,
-                         usage='%prog mountpoint',
-                         dash_s_do='undef')
 
-    server.parse(errex=1)
-    server.multithreaded = 0
-    server.main()
-except FuseError as detail:
-    print(detail)
-        
+def main():
+    if len(sys.argv) < 2:
+        print('Usage: %s <mountpoint>' % sys.argv[0])
+        exit(1)
+
+    mountpoint = sys.argv[1]
+    dirname = os.path.basename(mountpoint)
+
+    config = Config()
+
+    if dirname not in config.sites:
+        LOGGER.error("Site '%s' not found in configuration file." % dirname)
+        exit(1)
+
+    site = config.sites[dirname]
+
+    root = User(
+        username=site.get('username'),
+        password=site.get('password'),
+        host=site.get('host'),
+        basename=site.get('basename'),
+        https=site.get('https'),
+        port=site.get('port'),
+        domain=site.get('domain'),
+        httpauth_username=site.get('httpauth_username'),
+        httpauth_password=site.get('httpauth_password'),
+        logger=LOGGER
+    )
+
+    operations = WikipediaFSOperations()
+    operations.set_root(root)
+
+    Fuse(operations, mountpoint, foreground=True, nothreads=True)
+
+if __name__ == '__main__':
+    try:
+        main()
+    except FuseError as detail:
+        print(detail)

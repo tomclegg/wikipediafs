@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 # WikipediaFS
 # Copyright (C) 2005 - 2007 Mathieu Blondel
 # Copyright (C) 2016 - 2025 Matěj Cepl
@@ -144,41 +142,3 @@ class Config:
             self.debug_mode = False
         else:
             self.debug_mode = True
-
-
-if __name__ != "__main__":
-    CONFIG = Config()
-else:
-    config_test = """\
-<?xml version="1.0" encoding="UTF-8"?>
-<wfs-config>
-    <general>
-        <!-- Cache time in seconds -->
-        <article-cache-time>30</article-cache-time>
-        <login-cache-time>7200</login-cache-time>
-        <debug />
-    </general>
-    <sites>
-        <site>
-            <dirname>wikipedia-fr</dirname>
-            <host>fr.wikipedia.org</host>
-            <basename>/w/index.php</basename>
-            <username>Username</username>
-            <password>Password</password>
-        </site>
-        <site>
-            <dirname>mblondel.org</dirname>
-            <host>www.mblondel.org</host>
-            <basename>/mediawiki/index.php</basename>
-            <https />
-            <port>8080</port>
-        </site>
-    </sites>
-</wfs-config>
-    """
-
-    config = Config(config_test)
-    print("cache time:", config.cache_time)
-    print("debug:", config.debug_mode)
-    for k, v in list(config.sites.items()):
-        print(k, v)

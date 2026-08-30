@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 # WikipediaFS
 # Copyright (C) 2005 - 2007 Mathieu Blondel
 # Copyright (C) 2016 - 2025 Matěj Cepl
@@ -20,7 +18,7 @@
 
 import logging
 import os, os.path
-from config import CONFIG
+from wikipediafs.config import Config
 
 conf_dir = os.path.join(os.environ['HOME'], '.wikipediafs')
 file = os.path.join(conf_dir, 'wikipediafs.log')
@@ -35,8 +33,10 @@ formatter = logging.Formatter('%(asctime)s %(levelname)s %(message)s')
 hdlr.setFormatter(formatter)
 LOGGER.addHandler(hdlr)
 
-LOGGER.info('CONFIG.debug_mode = %s', CONFIG.debug_mode)
-if CONFIG.debug_mode:
+config = Config()
+
+LOGGER.info('config.debug_mode = %s', config.debug_mode)
+if config.debug_mode:
     LOGGER.setLevel(logging.DEBUG)
 else:
     LOGGER.setLevel(logging.INFO)
