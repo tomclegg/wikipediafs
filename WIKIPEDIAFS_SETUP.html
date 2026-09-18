@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WikipediaFS setup</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --ink: #1f2430;
+    --muted: #5b6472;
+    --line: #e3e7ee;
+    --accent: #2b6cb0;
+    --accent-soft: #ebf3fb;
+    --code-bg: #f3f5f8;
+    --code-ink: #2d3340;
+    --warn: #b45309;
+    --warn-bg: #fff7ed;
+    --warn-line: #fed7aa;
+    --radius: 12px;
+  }
+
+  * { box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1200px 480px at 100% -10%, #eaf1fa 0%, transparent 60%),
+      var(--bg);
+    color: var(--ink);
+    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+          "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 880px;
+    margin: 0 auto;
+    padding: 40px 22px 80px;
+  }
+
+  /* ---------- Header ---------- */
+  header.page {
+    background: linear-gradient(135deg, #2b6cb0 0%, #1a4d80 100%);
+    color: #fff;
+    border-radius: var(--radius);
+    padding: 34px 34px 30px;
+    box-shadow: 0 12px 30px -14px rgba(26, 77, 128, .65);
+    margin-bottom: 30px;
+  }
+  header.page .kicker {
+    text-transform: uppercase;
+    letter-spacing: .14em;
+    font-size: 12px;
+    font-weight: 700;
+    opacity: .82;
+    margin: 0 0 10px;
+  }
+  header.page h1 {
+    margin: 0 0 12px;
+    font-size: clamp(26px, 4.4vw, 38px);
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+  }
+  header.page p {
+    margin: 0;
+    max-width: 60ch;
+    font-size: 16.5px;
+    color: #e8f0fa;
+  }
+
+  /* ---------- Card / sections ---------- */
+  main {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 8px 34px 34px;
+    box-shadow: 0 1px 2px rgba(20, 30, 50, .04);
+  }
+
+  section { padding-top: 26px; }
+
+  h2 {
+    font-size: 22px;
+    letter-spacing: -0.01em;
+    margin: 34px 0 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  section:first-of-type h2 { margin-top: 10px; }
+  h2 .anchor { color: #b9c2d0; font-size: 18px; text-decoration: none; }
+  h2 .anchor:hover { color: var(--accent); }
+
+  h3 {
+    font-size: 17px;
+    margin: 26px 0 10px;
+  }
+
+  p { margin: 12px 0; }
+
+  a { color: var(--accent); }
+
+  strong { font-weight: 650; }
+
+  /* inline code */
+  code {
+    font-family: "SFMono-Regular", ui-monospace, Menlo, Consolas,
+                 "Liberation Mono", monospace;
+    font-size: .89em;
+    background: var(--code-bg);
+    color: var(--code-ink);
+    padding: .15em .42em;
+    border-radius: 6px;
+    border: 1px solid #e6e9ef;
+    white-space: nowrap;
+  }
+
+  /* ---------- Code blocks ---------- */
+  .codeblock {
+    position: relative;
+    margin: 16px 0;
+  }
+  .codeblock .label {
+    position: absolute;
+    top: 0;
+    right: 0;
+    font-size: 10.5px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    font-weight: 700;
+    color: var(--muted);
+    background: #e9edf3;
+    border: 1px solid var(--line);
+    border-bottom: none;
+    border-right: none;
+    padding: 3px 10px;
+    border-radius: 0 var(--radius) 0 8px;
+    pointer-events: none;
+  }
+  pre {
+    margin: 0;
+    background: var(--code-bg);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: 10px;
+    padding: 16px 18px;
+    overflow-x: auto;
+    line-height: 1.55;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: 13.5px;
+    white-space: pre;
+    color: #242a36;
+  }
+  /* code block label for xml/text use a muted left border */
+  .codeblock[data-lang="xml"] pre,
+  .codeblock[data-lang="text"] pre { border-left-color: #7a8699; }
+  .codeblock[data-lang="xml"] .label,
+  .codeblock[data-lang="text"] .label { color: #5b6472; }
+
+  /* ---------- Requirements list ---------- */
+  ul.reqs {
+    list-style: none;
+    padding: 0;
+    margin: 14px 0;
+    display: grid;
+    gap: 8px;
+  }
+  ul.reqs li {
+    position: relative;
+    padding: 9px 14px 9px 40px;
+    background: #fafbfd;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+  }
+  ul.reqs li::before {
+    content: "✓";
+    position: absolute;
+    left: 13px;
+    top: 9px;
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  /* ---------- Troubleshooting ---------- */
+  ul.trouble {
+    list-style: none;
+    padding: 0;
+    margin: 16px 0;
+    display: grid;
+    gap: 12px;
+  }
+  ul.trouble li {
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-line);
+    border-left: 4px solid var(--warn);
+    border-radius: 9px;
+    padding: 13px 16px;
+  }
+  ul.trouble li strong { color: var(--warn); }
+
+  /* ---------- Callout ---------- */
+  .callout {
+    display: flex;
+    gap: 12px;
+    background: var(--accent-soft);
+    border: 1px solid #cfe1f5;
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin: 18px 0;
+  }
+  .callout .ico { font-size: 18px; line-height: 1.4; }
+  .callout p { margin: 0; font-size: 15px; }
+
+  /* ---------- Footer ---------- */
+  footer {
+    margin-top: 26px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  footer code { white-space: nowrap; }
+
+  @media (max-width: 560px) {
+    .wrap { padding: 22px 14px 60px; }
+    main { padding: 4px 18px 26px; }
+    header.page { padding: 26px 22px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="page">
+    <p class="kicker">Documentation</p>
+    <h1>WikipediaFS setup</h1>
+    <p>This document covers a local setup for WikipediaFS on a Linux system using
+      <code>python-fuse</code> and <code>libfuse</code>.</p>
+  </header>
+
+  <main>
+
+    <!-- Requirements -->
+    <section id="requirements">
+      <h2>Requirements <a class="anchor" href="#requirements" title="Link">#</a></h2>
+
+      <ul class="reqs">
+        <li>Python 3</li>
+        <li><code>libfuse</code> 2.x, tested with 2.9.9</li>
+        <li><code>python-fuse</code>, tested with version 1.0.9</li>
+        <li><code>mwclient</code></li>
+        <li>A loaded FUSE kernel module and access to <code>/dev/fuse</code></li>
+      </ul>
+
+      <p>On openSUSE, install the system packages with:</p>
+      <div class="codeblock" data-lang="bash">
+        <span class="label">bash</span>
+        <pre><code>sudo zypper install fuse python3-fuse python3-mwclient</code></pre>
+      </div>
+
+      <p>Package names can differ between distributions. The Python module supplied by
+        <code>python-fuse</code> is imported as <code>fuse</code>.</p>
+
+      <p>Check the Python dependencies with:</p>
+      <div class="codeblock" data-lang="bash">
+        <span class="label">bash</span>
+        <pre><code>python3 -c 'import fuse, mwclient; print("dependencies are available")'</code></pre>
+      </div>
+
+      <p>If the filesystem test is skipped, check that the <code>fuse</code> module is available
+        in the same Python environment used to run the tests.</p>
+    </section>
+
+    <!-- Configuration -->
+    <section id="configuration">
+      <h2>Configuration <a class="anchor" href="#configuration" title="Link">#</a></h2>
+
+      <p>WikipediaFS reads its configuration from:</p>
+      <div class="codeblock" data-lang="text">
+        <span class="label">path</span>
+        <pre><code>~/.config/wikipediafs/config.xml</code></pre>
+      </div>
+
+      <p>Create the directory and copy a configuration file there:</p>
+      <div class="codeblock" data-lang="bash">
+        <span class="label">bash</span>
+        <pre><code>mkdir -p ~/.config/wikipediafs
+cp /path/to/config.xml ~/.config/wikipediafs/config.xml
+chmod 600 ~/.config/wikipediafs/config.xml</code></pre>
+      </div>
+
+      <p>A minimal read-only site entry looks like this:</p>
+      <div class="codeblock" data-lang="xml">
+        <span class="label">xml</span>
+        <pre><code>&lt;site&gt;
+    &lt;dirname&gt;wikipedia-en&lt;/dirname&gt;
+    &lt;host&gt;en.wikipedia.org&lt;/host&gt;
+    &lt;basename&gt;/w/index.php&lt;/basename&gt;
+    &lt;https /&gt;
+&lt;/site&gt;</code></pre>
+      </div>
+
+      <p>For a private wiki, replace <code>host</code> and <code>basename</code> with the values used by that
+        wiki. Do not commit a configuration file containing passwords, OAuth client
+        secrets, access tokens, or other private credentials.</p>
+
+      <p>For editing, configure authentication using credentials supported by the
+        installation. Keep those credentials in the user-owned configuration file and
+        make sure its permissions are restrictive:</p>
+      <div class="codeblock" data-lang="xml">
+        <span class="label">xml</span>
+        <pre><code>&lt;site&gt;
+    &lt;dirname&gt;wikisource-cs&lt;/dirname&gt;
+    &lt;host&gt;cs.wikisource.org&lt;/host&gt;
+    &lt;basename&gt;/w/index.php&lt;/basename&gt;
+    &lt;username&gt;YOUR_USERNAME&lt;/username&gt;
+    &lt;password&gt;YOUR_PASSWORD&lt;/password&gt;
+&lt;/site&gt;</code></pre>
+      </div>
+
+      <div class="callout">
+        <span class="ico">🔐</span>
+        <p>OAuth2 credentials are configured by the application and should be supplied
+          through a private local configuration mechanism if that setup is changed. Do
+          not paste client secrets or access tokens into source files, documentation,
+          bug reports, or logs.</p>
+      </div>
+    </section>
+
+    <!-- Mounting -->
+    <section id="mounting">
+      <h2>Mounting a site <a class="anchor" href="#mounting" title="Link">#</a></h2>
+
+      <p>Create a mount point and mount the configured site. The final path component
+        must match the site's <code>dirname</code> value:</p>
+      <div class="codeblock" data-lang="bash">
+        <span class="label">bash</span>
+        <pre><code>mkdir -p ~/mnt/wikipediafs
+wikipediafs ~/mnt/wikipediafs/wikisource-cs</code></pre>
+      </div>
+
+      <p>The filesystem exposes articles as files with a <code>.mw</code> suffix. Create virtual
+        directories before accessing a MediaWiki title containing <code>/</code>:</p>
+      <div class="codeblock" data-lang="bash">
+        <span class="label">bash</span>
+        <pre><code>mkdir -p ~/mnt/wikipediafs/wikisource-cs/Ottův_slovník_naučný
+less ~/mnt/wikipediafs/wikisource-cs/Ottův_slovník_naučný/Benešovici.mw</code></pre>
+      </div>
+
+      <p>The <code>.mw</code> suffix distinguishes an article from a virtual directory and is not
+        part of the MediaWiki article title.</p>
+
+      <p>Use a text editor to write changes when the configured account has edit
+        permissions:</p>
+      <div class="codeblock" data-lang="bash">
+        <span class="label">bash</span>
+        <pre><code>vim ~/mnt/wikipediafs/wikisource-cs/Ottův_slovník_naučný/Benešovici.mw</code></pre>
+      </div>
+
+      <p>Unmount the filesystem with:</p>
+      <div class="codeblock" data-lang="bash">
+        <span class="label">bash</span>
+        <pre><code>fusermount -u ~/mnt/wikipediafs/wikisource-cs</code></pre>
+      </div>
+
+      <p>Use <code>fusermount3</code> instead when that is the command provided by the system.</p>
+    </section>
+
+    <!-- Tests -->
+    <section id="tests">
+      <h2>Running tests <a class="anchor" href="#tests" title="Link">#</a></h2>
+
+      <p>Install the development dependencies, including <code>pytest</code>, then run only the
+        repository test directory:</p>
+      <div class="codeblock" data-lang="bash">
+        <span class="label">bash</span>
+        <pre><code>python3 -m pytest -q tests</code></pre>
+      </div>
+
+      <p>The standalone <code>test_*.py</code> files in the project root, if present, are manual
+        network diagnostic scripts and should not be included in the normal test run.</p>
+    </section>
+
+    <!-- Troubleshooting -->
+    <section id="troubleshooting">
+      <h2>Troubleshooting <a class="anchor" href="#troubleshooting" title="Link">#</a></h2>
+
+      <ul class="trouble">
+        <li><strong><code>No module named fuse</code>:</strong> install <code>python3-fuse</code> and verify that the test
+          and application use the same Python interpreter.</li>
+        <li><strong><code>/dev/fuse</code> is missing:</strong> load the kernel module with <code>sudo modprobe fuse</code>
+          and check the system's FUSE permissions.</li>
+        <li><strong>The site is not found:</strong> ensure the mount directory's final component
+          exactly matches <code>dirname</code> in <code>config.xml</code>.</li>
+        <li><strong>Authentication fails:</strong> check the wiki hostname, account permissions, and
+          credentials in the private configuration file. Avoid putting authentication
+          data in logs while diagnosing the problem.</li>
+      </ul>
+    </section>
+
+  </main>
+
+  <footer>
+    Generated from <code>WIKIPEDIAFS_SETUP.md</code>
+  </footer>
+
+</div>
+</body>
+</html>

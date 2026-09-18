@@ -1,7 +1,6 @@
-# -*- coding: utf-8 -*-
-
 # WikipediaFS
 # Copyright (C) 2005 - 2007 Mathieu Blondel
+# Copyright (C) 2016 - 2025 Matěj Cepl
 #
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -14,213 +13,307 @@
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# with this program; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
-import os.path, re, time
-from metadir import MetaDir
-from config import CONFIG
-from article import Article
-from user import User
-from logger import LOGGER
+import os
+import stat
+import errno
+import time
+from io import BytesIO
 
-class ArticleDir:
-    def __init__(self, fs, config):
-        self.fs = fs
-        self.config = config
-        self.login_time = 0
+try:
+    from fuse import Operations, FuseOSError
+except ImportError:
+    # Make it possible to run tests without fuse
+    class Operations(object):
+        pass
 
-        self.files = {}
+    class FuseOSError(OSError):
+        def __init__(self, errno):
+            super().__init__(errno, os.strerror(errno))
+
+
+from wikipediafs.logger import LOGGER
+
+
+class WikipediaFSOperations(Operations):
+    """
+    This class implements the FUSE operations for WikipediaFS.
+    """
+
+    READ = 0
+    WRITE = 1
+
+    def __init__(self):
         self.dirs = {}
+        self.open_mode = None
+        self.files = {}
+        self.dirty_files = set()
+        self.fd = 0
 
-    def get_article_full_name(self, path):
-        # Returns article name. This can include subpages.
-        return '/'.join(path.split("/")[2:])
+    def set_dir(self, path, directory):
+        self.dirs[path] = directory
 
-    def get_article_file_name(self, path):
-        # File name as used in the directory i.e. without the subpages.
-        return os.path.basename(path)
+    def set_root(self, directory):
+        self.set_dir("/", directory)
+
+    def get_dir(self, path):
+        # Selects fs object on which we will call is_file, is_directory,
+        # contents, etc
+        dirname = os.path.dirname(path)
+
+        if path == "/" and "/" not in self.dirs:
+            raise FuseOSError(errno.ENOENT)
+        elif dirname in self.dirs:
+            return self.dirs[dirname]
+        else:
+            return self.get_dir(dirname)
+
+    def get_file_buf(self, path):
+        if path not in self.files:
+            self.files[path] = BytesIO()
+        return self.files[path]
+
+    def remove_file_buf(self, path):
+        if path in self.files:
+            self.files.pop(path)
+        self.dirty_files.discard(path)
+
+    def has_file_buf(self, path):
+        return path in self.files
 
     def is_valid_file(self, path):
-        file_name = self.get_article_file_name(path)
-
-        for forbidden_char in ('#', '<', '>', '[', ']', '|', '{', '}'):
-            if file_name.count(forbidden_char) > 0:
+        name = os.path.basename(path)
+        if len(name) > 0:
+            if name.startswith("."):  # hidden file
                 return False
-        
-        if file_name[-3:] == ".mw":
-            return True
-        else:
-            return False
-
-    def contents(self, path):
-        arr = self.dirs.keys()
-        for k in self.files.keys():
-            if not self.files[k].is_empty:
-                arr.append(k)
-        return arr
-            
-    def is_directory(self, path):
-        name = self.get_article_file_name(path)
-        return self.dirs.has_key(name)
-
-    def is_file(self, path):
-        if self.is_valid_file(path):
-            txt = self.read_file(path)
-            if len(txt.strip()) == 0:
+            elif name.endswith(".swp"):  # vi swap file
+                return False
+            elif name.endswith("~"):  # swap file too
+                return False
+            elif (
+                name.startswith("#") or name.startswith("s.") or name.startswith("p.")
+            ):  # emacs
                 return False
             else:
                 return True
         else:
-            return False
+            return True
 
-    def set_cookie_string(self, force):
-        if force or not self.config.has_key("cookie_str"):
-            if self.config["username"] is not None and \
-               self.config["password"] is not None:
-                user = User(logger=LOGGER, **self.config)
-                cookie_str = user.getCookieString()
-                self.config["cookie_str"] = cookie_str
+    def getattr(self, path, fh=None):
+        LOGGER.debug("getattr %s" % path)
 
-            self.login_time = time.time()
+        d = self.get_dir(path)
+        st = dict(st_uid=os.getuid(), st_gid=os.getgid())
 
-    def get_art(self, path):
-        file_name = self.get_article_file_name(path)
-        full_name = self.get_article_full_name(path)
-
-        if int(time.time()) - self.login_time > CONFIG.login_cache_time:
-            self.set_cookie_string(1)
+        if path in self.files:
+            st["st_mode"] = stat.S_IFREG | 0o666
+            st["st_nlink"] = 1
+            st["st_size"] = len(self.files[path].getvalue())
+        elif not self.is_valid_file(path):
+            raise FuseOSError(errno.ENOENT)
+        elif d.is_directory(path):
+            st["st_mode"] = stat.S_IFDIR | d.mode(path)
+            st["st_nlink"] = 2
+        elif d.is_file(path):
+            st["st_mode"] = stat.S_IFREG | d.mode(path)
+            st["st_nlink"] = 1
+            st["st_size"] = d.size(path)
+            st["st_mtime"] = d.mtime(path)
         else:
-            if self.files.has_key(file_name):
-                return self.files[file_name]
-            else:
-                self.set_cookie_string(0)
+            raise FuseOSError(errno.ENOENT)
+        return st
 
-        art = Article(full_name[0:-3], # removes .mw from the name
-                      cache_time=CONFIG.cache_time,
-                      logger = LOGGER,
-                      **self.config)
-        self.files[file_name] = art
+    def readdir(self, path, fh):
+        LOGGER.debug("readdir %s" % path)
 
-        return art
-
-    def read_file(self, path):
-        art = self.get_art(path)
-        txt = art.get()
-        return txt
-
-    def write_to(self, path, txt):
-        art = self.get_art(path)
-        ret = art.set(txt)
-        if (ret == False):
-            self.set_cookie_string(1)
-            ret = art.set(txt)
-
-        return ret
-
-    def size(self, path):
-        LOGGER.debug("FSdir size %s" % (path))
-        return len(self.read_file(path))
-
-    def mtime(self, path):
-        art = self.get_art(path)
-        # Do a get here just so we have a current Edittime.
-        art.get()
-        tmp = art.wpEdittime
-        t = time.mktime((int(tmp[0:4]), int(tmp[4:6]), int(tmp[6:8]), int(tmp[8:10]), int(tmp[10:12]), int(tmp[12:21]), 0, 0, -1))
-        if time.daylight:
-            t -= time.altzone
-        else:
-            t -= time.timezone
-
-        return t
-                    
-    def mode(self, path):
-        LOGGER.debug("FSdir mode %s" % (path))
-        return 0755
-                 
-    def unlink(self, path):
-        LOGGER.debug("FSdir unlink %s" % (path))
-        file_name = self.get_article_file_name(path)
-        if self.files.has_key(file_name):
-            self.files.pop(file_name)
-            return True # succeeded
-        else:
-            return False
-                            
-    def mkdir(self, path):
-        LOGGER.debug("FSdir mkdir %s" % (path))
-        name = self.get_article_file_name(path)
-        self.dirs[name] = True        
-        self.fs.set_dir(path, ArticleDir(self.fs, self.config))
-        return True                               
-
-class Root:
-    def __init__(self, fs):
-        self.fs = fs
-        self.dirs = {}
-
-        self.regexp = "(wikipedia|wiktionary|wikiquote|wikibooks|wikisource)"
-        self.regexp += "\-([a-z]{2})"
-        self.regexp = re.compile(self.regexp, re.IGNORECASE)
-
-        for dirname, config in CONFIG.sites.items():
-            self.dirs[dirname] = True
-            self.fs.set_dir("/" + dirname, ArticleDir(self.fs, config))
-
-    def contents(self, path):
         if path == "/":
-            return self.dirs.keys()
+            d = self.get_dir(path)
         else:
-            return []
+            d = self.get_dir(path + "/")
 
-    def is_directory(self, path):
-        basename = os.path.basename(path)
-        if path == "/" or self.dirs.has_key(basename):
-            return True
+        dirs = d.contents(path)
+
+        if dirs is None:
+            dirs = []
+
+        return [".", ".."] + [r for r in dirs]
+
+    def mknod(self, path, mode, dev):
+        LOGGER.debug("mknod %s %d %s" % (path, mode, dev))
+        return 0
+
+    def create(self, path, mode):
+        LOGGER.debug("create %s %d" % (path, mode))
+
+        if self.is_valid_file(path):
+            d = self.get_dir(path)
+            if hasattr(d, "is_valid_file") and not d.is_valid_file(path):
+                raise FuseOSError(errno.EACCES)
         else:
-            return False
+            raise FuseOSError(errno.EACCES)
 
-    def is_file(self, path):
-        return False # There is no file at the root
+        self.get_file_buf(path)
+        self.fd += 1
+        return self.fd
 
-    def mode(self, path):
-        return 0755
+    def truncate(self, path, length, fh=None):
+        LOGGER.debug("truncate %s %d" % (path, length))
 
-    def mkdir(self, path):
-        # add a site from the wikimedia foundation
-        basename = os.path.basename(path)
-        match = self.regexp.match(basename)
+        buf = self.get_file_buf(path)
 
-        # add it only if a directory with the same name does not exist yet
-        if match and not self.is_directory(path):
-            lang = match.group(2)
-            site = match.group(1)
-            config = {
-                "host": "%s.%s.org" % (lang, site),
-                "basename" : "/w/index.php",
-                "username" : None,
-                "password" : None
-            }
-            self.dirs[basename] = True
-            self.fs.set_dir("/" + basename, ArticleDir(self.fs, config))
+        if self.is_valid_file(path):
+            d = self.get_dir(path)
+            text = d.read_file(path)
+            buf.write(text.encode("utf-8"))
 
-            return True
+        buf.truncate(length)
+        self.dirty_files.add(path)
+
+    def open(self, path, flags):
+        LOGGER.debug("open %s %d" % (path, flags))
+
+        if path not in self.files:
+            if self.is_valid_file(path):
+                buf = self.get_file_buf(path)
+                d = self.get_dir(path)
+                text = d.read_file(path)
+                buf.write(text.encode("utf-8"))
+        self.fd += 1
+        return self.fd
+
+    def read(self, path, size, offset, fh):
+        LOGGER.debug("read %s %d %d" % (path, size, offset))
+
+        self.open_mode = self.READ
+
+        buf = self.get_file_buf(path)
+
+        buf.seek(offset)
+        return buf.read(size)
+
+    def write(self, path, data, offset, fh):
+        LOGGER.debug("write %s [...] %d" % (path, offset))
+
+        self.open_mode = self.WRITE
+
+        buf = self.get_file_buf(path)
+
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        buf.seek(offset)
+        buf.write(data)
+        self.dirty_files.add(path)
+        return len(data)
+
+    def fsync(self, path, datasync, fh):
+        LOGGER.info("Fsync %s %s" % (path, datasync))
+        return self.flush(path, fh)
+
+    def _commit(self, path):
+        if path not in self.dirty_files or not self.is_valid_file(path):
+            return
+
+        # A single close can call fsync, flush, and release. Mark the buffer
+        # clean before submitting it so a failed edit is not retried by every
+        # callback in that sequence.
+        self.dirty_files.discard(path)
+        buf = self.get_file_buf(path)
+        directory = self.get_dir(path)
+        success = directory.write_to(path, buf.getvalue().decode("utf-8"))
+        if not success:
+            raise FuseOSError(errno.EIO)
+
+    def flush(self, path, fh):
+        LOGGER.debug("flush %s" % path)
+        self._commit(path)
+        return 0
+
+    def release(self, path, fh):
+        LOGGER.debug("release %s" % path)
+        self._commit(path)
+
+        if self.is_valid_file(path):
+            self.remove_file_buf(path)
+
+        self.open_mode = None
+        return 0
+
+    def mkdir(self, path, mode):
+        LOGGER.debug("mkdir %s %x" % (path, mode))
+        d = self.get_dir(path)
+
+        if not hasattr(d, "mkdir"):
+            raise FuseOSError(errno.EACCES)
         else:
-            return False
+            res = d.mkdir(path)
+            if not res:
+                raise FuseOSError(errno.EACCES)
+        return 0
 
+    def unlink(self, path):
+        LOGGER.debug("unlink %s" % path)
+        d = self.get_dir(path)
 
-class WikipediaFS(MetaDir):
-    def __init__(self, *arr, **dic):
-        MetaDir.__init__(self, *arr, **dic)
-        self.set_root(Root(self))
+        self.remove_file_buf(path)
 
+        if self.is_valid_file(path):
+            if not hasattr(d, "unlink"):
+                raise FuseOSError(errno.EACCES)
+            else:
+                res = d.unlink(path)
+                if not res:
+                    raise FuseOSError(errno.EACCES)
+        return 0
 
-if __name__ == "__main__":
-    server = WikipediaFS(version="%prog VERSION",
-                     usage='blabla',
-                     dash_s_do='setsingle')
+    def rmdir(self, path):
+        LOGGER.debug("rmdir %s" % path)
+        d = self.get_dir(path)
 
-    server.parse(errex=1)
-    server.multithreaded = 0
-    server.main()
+        if not hasattr(d, "rmdir"):
+            raise FuseOSError(errno.EACCES)
+        else:
+            res = d.rmdir(path)
+            if not res:
+                raise FuseOSError(errno.EACCES)
+        return 0
+
+    def rename(self, old, new):
+        LOGGER.debug("rename %s %s" % (old, new))
+        d = self.get_dir(old)
+
+        if self.is_valid_file(old) and d.is_file(old):
+            if not self.is_valid_file(new):
+                buf = self.get_file_buf(new)
+                buf.write(d.read_file(old).encode("utf-8"))
+            else:
+                pass
+        elif not self.is_valid_file(old):
+            if self.is_valid_file(new) and d.is_file(new):
+                buf = self.get_file_buf(old)
+                ret = d.write_to(new, buf.getvalue().decode("utf-8"))
+                self.open_mode = None
+                self.remove_file_buf(old)
+                if not ret:
+                    raise FuseOSError(errno.EIO)
+            else:
+                pass
+        return 0
+
+    def utime(self, path, times):
+        LOGGER.debug("utime %s %s" % (path, times))
+        d = self.get_dir(path)
+
+        if not hasattr(d, "utime"):
+            raise FuseOSError(errno.ENOSYS)
+        else:
+            return d.utime(path, times)
+
+    def chmod(self, path, mode):
+        LOGGER.debug("chmod %s %s" % (path, mode))
+        return 0
+
+    def chown(self, path, uid, gid):
+        LOGGER.debug("chown %s %s %s" % (path, uid, gid))
+        return 0

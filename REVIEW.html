@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WikipediaFS — code review of branch <code>devel</code> (matej)</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --fg: #1b1b1b;
+    --muted: #5c5c5c;
+    --rule: #d8d8d8;
+    --code-bg: #f4f4f4;
+    --crit: #b3261e;
+    --bug: #a15c00;
+    --style: #2c5aa0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16181a; --fg: #e6e6e6; --muted: #a0a0a0; --rule: #33373b;
+      --code-bg: #22262a; --crit: #ff6b5e; --bug: #e0a33c; --style: #7aa7e8;
+    }
+  }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+    max-width: 52rem; margin: 0 auto; padding: 2rem 1.25rem 5rem;
+  }
+  h1 { font-size: 1.75rem; line-height: 1.25; margin: 0 0 .25rem; }
+  h2 {
+    font-size: 1.25rem; margin: 2.5rem 0 .75rem;
+    padding-bottom: .3rem; border-bottom: 2px solid var(--rule);
+  }
+  h3 { font-size: 1rem; margin: 1.75rem 0 .4rem; }
+  p, ul, ol { margin: .6rem 0; }
+  code, pre { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: .875em; }
+  code { background: var(--code-bg); padding: .1em .35em; border-radius: 3px; }
+  pre { background: var(--code-bg); padding: .75rem 1rem; border-radius: 5px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  a { color: var(--style); }
+  .meta { color: var(--muted); font-size: .9rem; margin: 0 0 2rem; }
+  .meta dl { display: grid; grid-template-columns: max-content 1fr; gap: .15rem .75rem; margin: .5rem 0 0; }
+  .meta dt { font-weight: 600; }
+  .meta dd { margin: 0; }
+  .finding { margin: 1.5rem 0; padding-left: .9rem; border-left: 3px solid var(--rule); }
+  .finding.crit { border-left-color: var(--crit); }
+  .finding.bug  { border-left-color: var(--bug); }
+  .finding.sty  { border-left-color: var(--style); }
+  .finding h3 { margin-top: 0; }
+  .num { color: var(--muted); font-weight: 400; }
+  .loc { display: block; color: var(--muted); font-size: .85rem; margin: -.2rem 0 .4rem; }
+  .tag {
+    display: inline-block; font-size: .7rem; letter-spacing: .06em;
+    text-transform: uppercase; font-weight: 700; padding: .1em .5em;
+    border-radius: 3px; vertical-align: .12em; margin-right: .4rem;
+  }
+  .tag.crit { background: var(--crit); color: #fff; }
+  .tag.bug  { background: var(--bug); color: #fff; }
+  .tag.sty  { background: var(--style); color: #fff; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .95rem; }
+  th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid var(--rule); }
+  th { font-weight: 600; }
+  ol.order { counter-reset: none; }
+  footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: .85rem; }
+</style>
+</head>
+<body>
+
+<h1>WikipediaFS — review of branch <code>devel</code></h1>
+
+<div class="meta">
+  <p>Security, correctness and style review of the commits authored by Matěj Cepl.</p>
+  <dl>
+    <dt>Range</dt><dd><code>1fac997..devel</code> — 13 commits, 33 files, +2576 / −1582</dd>
+    <dt>Head</dt><dd><code>6166970</code> “chore: blackeining the code”</dd>
+    <dt>Tests</dt><dd>7 passed (<code>python3 -m pytest</code>)</dd>
+    <dt>Scope</dt><dd>Python 3 port, sgmllib → mwclient, OAuth2, XDG paths, packaging, docs</dd>
+  </dl>
+</div>
+
+<h2>Summary</h2>
+
+<p>The branch does a lot of overdue work: the sgmllib HTML-scraping login is gone,
+the code runs on Python 3, paths follow the XDG spec, and there is a real test
+layout. Three things need attention before this ships.</p>
+
+<p>First, an OAuth2 client secret is committed to the repository and has been
+since <code>4e9fe72</code>; it must be revoked, not merely deleted. Second, the
+OAuth2 <code>state</code> parameter is generated but never checked, which leaves
+the callback open to authorization-code injection from any local process. Third,
+the mwclient port dropped article caching entirely — a new <code>Article</code>,
+a new <code>mwclient.Site</code> and a new <code>login()</code> happen on every
+single <code>stat()</code>, so <code>ls</code> on a mounted wiki is one login and
+one page fetch per file.</p>
+
+<table>
+  <thead><tr><th>Category</th><th>Count</th><th>Items</th></tr></thead>
+  <tbody>
+    <tr><td>Critical / security</td><td>7</td><td>1–7</td></tr>
+    <tr><td>Functional bugs</td><td>10</td><td>8–17</td></tr>
+    <tr><td>Style / hygiene</td><td>11</td><td>18–28</td></tr>
+    <tr><td>Commit hygiene</td><td>3</td><td>—</td></tr>
+  </tbody>
+</table>
+
+<h2>Critical / security</h2>
+
+<div class="finding crit">
+<h3><span class="num">1.</span> Committed OAuth2 client secret</h3>
+<span class="loc">src/wikipediafs/config.py:23–24</span>
+<pre><code>OAUTH2_CLIENT_ID = "cd31c363..."
+OAUTH2_CLIENT_SECRET = "c11b5338ff86113ec19f9f13e11fcbf9dbed1186"</code></pre>
+<p>A shipped secret is not a secret; anyone can impersonate the app registration.
+It is in the history since <code>4e9fe72</code>, so removing it from HEAD is not
+enough — revoke the credential and re-register at Meta. PKCE is already
+implemented, so register a public / owner-only client and drop
+<code>client_secret</code> from the token requests entirely.</p>
+<p>Bonus irony: <code>WIKIPEDIAFS_SETUP.md:79</code> tells users never to paste
+client secrets into source files.</p>
+</div>
+
+<div class="finding crit">
+<h3><span class="num">2.</span> <code>state</code> generated but never validated</h3>
+<span class="loc">src/wikipediafs/oauth2.py:154 vs. OAuth2CallbackHandler.do_GET (67–80)</span>
+<p>The handler accepts any <code>GET /callback?code=…</code> from any local
+process and immediately exchanges it for tokens. That is textbook
+authorization-code injection. Compare
+<code>params.get("state", [None])[0]</code> against
+<code>self.auth_instance.state</code> and reject on mismatch.</p>
+</div>
+
+<div class="finding crit">
+<h3><span class="num">3.</span> Token file and log written world-readable</h3>
+<span class="loc">src/wikipediafs/oauth2.py:161, 209; logger.py:53</span>
+<p><code>os.makedirs(...)</code> gives 0755 and <code>open(self.tokens_file,
+"w")</code> gives 0644, so access and refresh tokens are readable by every user
+on the machine. Use <code>os.makedirs(mode=0o700)</code> and
+<code>os.open(path, O_WRONLY|O_CREAT|O_TRUNC, 0o600)</code>, and write through a
+temp file plus <code>os.replace</code> so a crash cannot truncate the token
+store. The <code>FileHandler</code> in <code>logger.py</code> has the same
+default-permission problem.</p>
+</div>
+
+<div class="finding crit">
+<h3><span class="num">4.</span> <code>open(self.conf_file, "w", 0o700)</code></h3>
+<span class="loc">src/wikipediafs/config.py:148</span>
+<p>The third positional argument of <code>open()</code> is
+<code>buffering</code>, not the mode. This silently requests a 448-byte buffer
+and creates the config — which holds <code>&lt;password&gt;</code> and OAuth
+secrets — as 0644. Use <code>os.open</code> with <code>0o600</code>. The parent
+directory is correctly 0700, which mitigates this partly, but the file may
+pre-exist or be copied elsewhere.</p>
+</div>
+
+<div class="finding crit">
+<h3><span class="num">5.</span> Unescaped reflection in the callback HTML</h3>
+<span class="loc">src/wikipediafs/oauth2.py:99–101</span>
+<p><code>params["error"][0].encode()</code> is concatenated straight into the
+response body. Local-only and low impact, but still HTML injection — use
+<code>html.escape</code>.</p>
+</div>
+
+<div class="finding crit">
+<h3><span class="num">6.</span> XML parsed with <code>minidom</code></h3>
+<span class="loc">src/wikipediafs/config.py:129–131</span>
+<p>Entity-expansion and external-entity attacks against a file the user normally
+owns, so the risk is low, but <code>defusedxml.minidom</code> is a one-line
+change and appropriate for a package that ships to distributions.</p>
+</div>
+
+<div class="finding crit">
+<h3><span class="num">7.</span> <code>make clean</code> is a foot-gun</h3>
+<span class="loc">Makefile</span>
+<pre><code>rm `find . -name "*.pyc" -or -name ".*" -or -name "*~" -or -name "*.orig"`</code></pre>
+<p><code>-name ".*"</code> matches <code>.git</code>, <code>.gitignore</code> and
+<code>.gitmodules</code>. Without <code>-rf</code> it fails on directories, but
+it is one edit away from destroying the repository. The same target also
+<code>rm</code>s <code>make_release.sh</code> (deleted by this branch) and
+<code>site/</code> (does not exist).</p>
+</div>
+
+<h2>Functional bugs</h2>
+
+<div class="finding bug">
+<h3><span class="num">8.</span> No article caching at all</h3>
+<span class="loc">src/wikipediafs/user.py:174 (_create_article_for_path)</span>
+<p>A fresh <code>Article</code> — and therefore a fresh
+<code>mwclient.Site</code> and a fresh <code>login()</code> — is constructed on
+every <code>size()</code>, <code>read_file()</code> and <code>write_to()</code>.
+<code>getattr</code> calls <code>size()</code>, which calls
+<code>article.get()</code>, which does a network round trip. A plain
+<code>ls</code> fires one login plus one page fetch <em>per file</em>. The
+<code>cache_time=30</code> is hardcoded and useless because the cache lives on
+the object that is immediately thrown away.</p>
+<p>Cache <code>Article</code> instances per path on <code>User</code>, and pass
+<code>config.cache_time</code> in rather than the literal <code>30</code>.</p>
+</div>
+
+<div class="finding bug">
+<h3><span class="num">9.</span> <code>https</code>, <code>port</code> and <code>basename</code> silently ignored</h3>
+<span class="loc">src/wikipediafs/article.py — Article.site</span>
+<p>Only <code>host</code> reaches <code>mwclient.Site</code>, so a wiki at a
+non-default script path (<code>/wiki/</code>, <code>/mediawiki/w/</code>) cannot
+work — despite <code>basename</code> being a documented, required config
+element. Either pass <code>path=</code>, <code>scheme=</code> and
+<code>port=</code> through, or remove those options from the config schema and
+the documentation.</p>
+</div>
+
+<div class="finding bug">
+<h3><span class="num">10.</span> OAuth2 endpoints look wrong</h3>
+<span class="loc">src/wikipediafs/oauth2.py:296; article.py:190, 285</span>
+<p><code>oauth2.py</code> uses <code>/api.php/oauth2/authorize</code> and
+<code>/api.php/oauth2/access_token</code>, while the code's own comment two lines
+above says Wikimedia uses <code>/w/rest.php/oauth2/authorize</code>.
+<code>article.py</code> hardcodes <code>https://{host}/w/api.php</code>, ignoring
+<code>basename</code> again.</p>
+</div>
+
+<div class="finding bug">
+<h3><span class="num">11.</span> <code>_get_with_oauth2</code> uses the pre-1.32 revision format</h3>
+<span class="loc">src/wikipediafs/article.py:213</span>
+<p><code>page_data["revisions"][0]["*"]</code> without <code>rvslots=main</code>.
+Modern MediaWiki returns a slots structure and warns or errors on the old form,
+so this path raises <code>KeyError</code> — swallowed by the bare
+<code>except</code>, silently falling back to mwclient.</p>
+</div>
+
+<div class="finding bug">
+<h3><span class="num">12.</span> <code>truncate()</code> duplicates content</h3>
+<span class="loc">src/wikipediafs/fs.py:158–170</span>
+<p><code>open()</code> already filled the buffer and left the position at EOF;
+<code>truncate()</code> then re-reads the article and appends it again before
+truncating. <code>truncate(0)</code> masks the bug, <code>ftruncate(n&gt;0)</code>
+corrupts. Reset with <code>buf.seek(0); buf.truncate(0)</code> before filling,
+and do not refill in <code>truncate</code> at all.</p>
+</div>
+
+<div class="finding bug">
+<h3><span class="num">13.</span> <code>open()</code> crashes on a missing page</h3>
+<span class="loc">src/wikipediafs/fs.py:174–180</span>
+<p><code>text = d.read_file(path)</code> then <code>text.encode(...)</code>, but
+<code>read_file</code> returns <code>None</code> for anything not ending in
+<code>.mw</code>. Raise <code>FuseOSError(errno.ENOENT)</code> instead.</p>
+</div>
+
+<div class="finding bug">
+<h3><span class="num">14.</span> No truncate-on-open semantics in <code>write()</code></h3>
+<span class="loc">src/wikipediafs/fs.py; tests/test_fs.py</span>
+<p>The test documents the bug: writing <code>"New string"</code> over a longer
+file yields <code>"New stringd, MetaDir powa !"</code>. Editors that use
+<code>O_TRUNC</code> without a separate <code>ftruncate</code> will silently
+corrupt articles.</p>
+</div>
+
+<div class="finding bug">
+<h3><span class="num">15.</span> <code>FuseError</code> handler is unreachable</h3>
+<span class="loc">src/wikipediafs/cli.py:246</span>
+<p>The <code>try/except FuseError</code> sits in the <code>__main__</code> block,
+but the installed entry point
+(<code>mount.wikipediafs = wikipediafs.cli:main</code>) calls
+<code>main()</code> directly, so it never runs. Move the handling inside
+<code>main()</code>.</p>
+</div>
+
+<div class="finding bug">
+<h3><span class="num">16.</span> <code>User.logger</code> defaults to <code>None</code></h3>
+<span class="loc">src/wikipediafs/user.py; article.py:175</span>
+<p><code>authenticate_oauth2</code>, <code>size</code> and the
+<code>Article</code> path call <code>self.logger.info(...)</code>
+unconditionally → <code>AttributeError</code>. <code>article.py</code> guards
+with <code>if self.logger:</code> in exactly one branch out of four. Default to
+<code>LOGGER</code> in the constructor and drop the guards — and delete the now
+unused <code>printlog</code>.</p>
+</div>
+
+<div class="finding bug">
+<h3><span class="num">17.</span> <code>HOME</code> inferred from mount options</h3>
+<span class="loc">src/wikipediafs/cli.py:42–60</span>
+<p>Trusting <code>home=</code> from the fstab option string and falling back to
+<code>/home/$USER/</code> is fragile: non-standard home directories,
+<code>USER</code> unset, and a spoofable value.
+<code>pwd.getpwuid(os.getuid()).pw_dir</code> is correct and cannot be
+spoofed.</p>
+</div>
+
+<h2>Style / hygiene</h2>
+
+<div class="finding sty">
+<h3><span class="num">18.</span> Import mess</h3>
+<p><code>import re, os, time</code> (article.py:21) — several imports on one
+line, and <code>os</code> is unused. <code>fs.py:22</code> imports
+<code>time</code> unused. <code>user.py:19–20</code> imports
+<code>printlog</code> (unused) and <code>OAuth2Authenticator</code> at module
+level, then re-imports the latter inside <code>authenticate_oauth2</code>
+(user.py:78). <code>oauth2.py</code> re-imports <code>time</code>,
+<code>shutil</code>, <code>traceback</code>, <code>urllib.request</code>,
+<code>urllib.parse</code> and <code>json</code> inside functions — six places.
+Hoist them all.</p>
+</div>
+
+<div class="finding sty">
+<h3><span class="num">19.</span> Dead code from the sgmllib era</h3>
+<p><code>Article.start_input</code>, <code>self.textarea</code>,
+<code>wpEdittime</code>, <code>wpStarttime</code>, <code>wpEditToken</code>
+(article.py:73–100) are all unused after the mwclient port.
+<code>Article.make_api_request</code> is never called.
+<code>OAuth2Authenticator.get_mwclient_site</code> unconditionally returns
+<code>None</code>. <code>User.login_page</code> is built but only ever asserted
+in a test. <code>config.py</code> still parses <code>cookie_str</code>, which
+nothing reads any more.</p>
+</div>
+
+<div class="finding sty">
+<h3><span class="num">20.</span> Blanket <code>except Exception</code></h3>
+<p>Eight in <code>oauth2.py</code>, three in <code>article.py</code>, each
+returning <code>None</code> or <code>False</code>. Failures become silent
+fallbacks: a malformed <code>tokens.json</code> logs one line and then triggers
+a full re-authentication. Catch <code>OSError</code>,
+<code>json.JSONDecodeError</code> and <code>urllib.error.HTTPError</code>
+specifically.</p>
+</div>
+
+<div class="finding sty">
+<h3><span class="num">21.</span> Debug scaffolding left in</h3>
+<span class="loc">src/wikipediafs/oauth2.py:220–275</span>
+<p><code>start_callback_server</code> logs “Starting server.serve_forever()…”,
+“Server thread is alive”, and sleeps 0.5 s to “give the server a moment”.
+<code>HTTPServer(...)</code> is already listening once the constructor returns.
+Drop the sleep and about ten log lines.</p>
+</div>
+
+<div class="finding sty">
+<h3><span class="num">22.</span> Path helpers duplicated three times</h3>
+<p><code>get_xdg_state_dir</code> is defined identically in
+<code>config.py:38</code> and <code>logger.py:25</code>;
+<code>get_xdg_dirs</code> / <code>get_wikipediafs_dirs</code>
+(oauth2.py:39–59) duplicate the config-directory logic a third time. One
+<code>paths.py</code>.</p>
+</div>
+
+<div class="finding sty">
+<h3><span class="num">23.</span> Import-time side effects</h3>
+<p><code>logger.py</code> creates directories, opens a log file and instantiates
+<code>Config()</code> at import. Any <code>import wikipediafs.user</code> in a
+test writes to the developer's real <code>~/.local/state</code> and
+<code>~/.config</code>. <code>tests/test_config.py:6</code> compounds it by
+calling <code>Config()</code> in <code>setUp</code> and never using it. Wrap in
+a lazy <code>get_logger()</code>, and point the tests at <code>tmp_path</code>
+through the <code>XDG_*</code> environment variables.</p>
+</div>
+
+<div class="finding sty">
+<h3><span class="num">24.</span> Dead <code>hasattr</code> duck-typing in the FUSE layer</h3>
+<span class="loc">src/wikipediafs/fs.py:239–280</span>
+<p><code>mkdir</code>, <code>rmdir</code>, <code>unlink</code> and
+<code>utime</code> branch on <code>hasattr(d, ...)</code>, but <code>User</code>
+now always defines those methods, so the fallback branches are unreachable —
+except <code>unlink</code>, which <code>User</code> never defines, so deleting a
+file raises <code>EACCES</code> rather than doing anything meaningful.</p>
+</div>
+
+<div class="finding sty">
+<h3><span class="num">25.</span> Legacy migration runs on every token load</h3>
+<span class="loc">src/wikipediafs/oauth2.py:157–200</span>
+<p><code>get_tokens_from_file</code> re-checks and <code>os.remove()</code>s the
+legacy file on each call, has a redundant nested
+<code>os.path.exists(legacy_file)</code> and a duplicated
+<code>os.makedirs</code>. Migration belongs on a run-once path.</p>
+</div>
+
+<div class="finding sty">
+<h3><span class="num">26.</span> <code>setup.cfg</code> problems</h3>
+<ul>
+  <li><code>maintainer_email = attr: wikipediafs.__maintainer__</code> —
+      <code>attr:</code> is only supported for <code>version</code>, so the
+      literal string ships.</li>
+  <li>The <code>changelog</code> URL points at the <strong>m2crypto</strong>
+      repository.</li>
+  <li>Classifiers claim 3.6–3.12 but there is no <code>python_requires</code>;
+      the code plus <code>fuse-python</code> 1.x really needs
+      <code>&gt;=3.8</code>.</li>
+  <li><code>install_requires</code> does not pin <code>fuse-python&gt;=1.0</code>,
+      although <code>cli.py</code> depends on the 1.x callback API.</li>
+</ul>
+</div>
+
+<div class="finding sty">
+<h3><span class="num">27.</span> <code>Makefile: bump_version</code> targets a deleted file</h3>
+<p>It writes <code>src/wikipediafs/version.py</code>, which no longer exists —
+the version now lives in <code>__init__.py</code>.</p>
+</div>
+
+<div class="finding sty">
+<h3><span class="num">28.</span> Test coverage gaps</h3>
+<p>Nothing covers <code>oauth2.py</code> (504 lines, 0 % — including the
+state/PKCE logic that most needs a test), the <code>config.py</code> migration,
+or the <code>Article</code> OAuth2 paths. <code>tests/test_article.py</code> has
+three dead locals (<code>title</code> in <code>setUp</code>,
+<code>title</code>/<code>destructive</code> in the test) and an
+<code>if destructive:</code> block that would hit live Wikipedia if flipped —
+make it an environment-gated <code>skipUnless</code>.</p>
+</div>
+
+<h2>Commit hygiene</h2>
+
+<ul>
+  <li><code>chore: blackeining the code</code> (HEAD) mixes formatting into a
+      branch that also carries behaviour changes. Fine as its own commit, but add
+      a <code>pyproject.toml</code> <code>[tool.black]</code> section and a
+      pre-commit hook so it does not drift again. The <code>[flake8]</code>
+      section in <code>setup.cfg</code> ignores <code>E501</code>, which is right
+      under black — but flake8 is not installed or wired into CI, and several of
+      the unused imports above would have been caught for free.</li>
+  <li><code>implement: Add XDG Base Directory support</code> — non-standard type
+      prefix; the rest of the branch uses <code>feat:</code>.</li>
+  <li><code>wikipediafs-el</code> is added as a submodule with no rationale in the
+      message. <code>.gitmodules</code> should note why it lives in this repo
+      rather than being packaged separately.</li>
+</ul>
+
+<h2>Suggested order</h2>
+
+<ol class="order">
+  <li>Revoke the client secret and validate <code>state</code> (findings 1, 2).</li>
+  <li>Fix token and config file permissions (3, 4).</li>
+  <li>Restore article caching (8) — without it the filesystem is unusable on any
+      real wiki.</li>
+  <li>Fix the endpoint and <code>basename</code> correctness cluster (9, 10, 11).</li>
+  <li>Everything else.</li>
+</ol>
+
+<footer>
+Review of <code>1fac997..6166970</code> on branch <code>devel</code>,
+repository <code>/home/matej/archiv/2015/projekty/wikipediafs</code>.
+</footer>
+
+</body>
+</html>

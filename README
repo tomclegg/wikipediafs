@@ -3,6 +3,16 @@ WikipediaFS
 
 View and edit Wikipedia articles as if they were real files.
 
+Features
+--------
+
+* XDG Base Directory compliant (stores config in `~/.config/wikipediafs/`, data in `~/.local/share/wikipediafs/`)
+* OAuth2 authentication with PKCE flow for enhanced security
+* Automatic migration from legacy `~/.wikipediafs/` to XDG locations
+* Browser integration for seamless OAuth2 authorization
+* Token persistence and automatic refresh
+* Fallback support: OAuth2 → OAuth1 → unauthenticated
+
 Requirements
 ------------
 

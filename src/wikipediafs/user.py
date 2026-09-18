@@ -1,7 +1,6 @@
-# -*- coding: utf-8 -*-
-
 # WikipediaFS
 # Copyright (C) 2005 - 2007 Mathieu Blondel
+# Copyright (C) 2016 - 2025 Matěj Cepl
 #
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -14,35 +13,38 @@
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# with this program; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
-import urllib, re
-from http import ExtendedHTTPConnection
-from logger import printlog
+from wikipediafs.logger import printlog
+from wikipediafs.oauth2 import OAuth2Authenticator
+
 
 class User:
     """
     Gets user's cookie string
     """
 
-    def __init__(self,
-                 username,
-                 password,
-                 host,
-                 basename,
-                 https=False,
-                 port=None,
-                 domain=None,
-                 httpauth_username=None,
-                 httpauth_password=None,
-                 logger = None,
-                 # Not actually needed, just here for compatibility
-                 name=None,
-                 cookie_str=None,
-                 dirname=None
-                 ):
-
+    def __init__(
+        self,
+        username,
+        password,
+        host,
+        basename,
+        https=False,
+        port=None,
+        domain=None,
+        httpauth_username=None,
+        httpauth_password=None,
+        consumer_token=None,
+        consumer_secret=None,
+        access_token=None,
+        access_secret=None,
+        logger=None,
+        # Not actually needed, just here for compatibility
+        name=None,
+        dirname=None,
+    ):
         self.username = username
         self.password = password
         self.host = host
@@ -52,134 +54,163 @@ class User:
         self.domain = domain
         self.httpauth_username = httpauth_username
         self.httpauth_password = httpauth_password
+        self.consumer_token = consumer_token
+        self.consumer_secret = consumer_secret
+        self.access_token = access_token
+        self.access_secret = access_secret
         self.logger = logger
+
+        # OAuth2 tokens
+        self.oauth2_tokens = None
+        self.oauth2_authenticator = None
+
+        # MediaWiki subpages are represented by explicitly created virtual
+        # directories. Article files use the .mw suffix to distinguish them
+        # from those directories.
+        self.directories = {"/"}
 
         # url pattern
         self.login_page = "%s?title=Special:Userlogin" % self.basename
         self.login_page += "&action=submit"
 
-    def getCookieString(self):
+    def authenticate_oauth2(self):
         """
-        Gets user's cookie string.
-        It will then have to be passed to an Article.
+        Perform OAuth2 authentication
+        Returns True if authentication succeeds, False otherwise
         """
+        try:
+            from wikipediafs.oauth2 import OAuth2Authenticator
 
-        printlog(self.logger, "debug", "Logging in with username %s." % self.username)
-        self.logintoken = None
-        cookie_list = []
-        conn = ExtendedHTTPConnection(self.host, self.port, self.https)
+            # Initialize OAuth2 authenticator
+            self.oauth2_authenticator = OAuth2Authenticator(
+                self.host, self.basename, self.logger
+            )
 
-        if self.httpauth_username and self.httpauth_password:
-            conn.http_auth(self.httpauth_username, self.httpauth_password)
+            # Perform authentication
+            self.oauth2_tokens = self.oauth2_authenticator.authenticate()
 
-        headers = {"Content-type": "application/x-www-form-urlencoded",
-                   "User-agent" : "WikipediaFS"}
-        conn.add_headers(headers)
+            if self.oauth2_tokens:
+                self.logger.info("OAuth2 authentication successful")
+                return True
+            else:
+                self.logger.error("OAuth2 authentication failed")
+                return False
 
-        # get login page body to receive logintoken and session cookie
-        conn.request(self.login_page)
-        response = conn.getresponse()
+        except ImportError as e:
+            self.logger.error(f"OAuth2 authentication not available: {e}")
+            return False
+        except Exception as e:
+            self.logger.error(f"OAuth2 authentication error: {e}")
+            return False
 
-        printlog(self.logger, "debug", "URL: %s, response status: %d, text: %s" % (self.login_page, response.status, response.read()))
-        while response.status == 301 or response.status == 302: # follow redirects; would be better to check for status 301 and 302
-            printlog(self.logger, "debug", "Redirecting to %s due to status of %d." % (response.getheader("Location"), response.status))
-            response.read()
-            conn.request(response.getheader("Location"))
-            response = conn.getresponse()
-            printlog(self.logger, "debug", "Redirected: Status %d." % (response.status))
+    def has_oauth2_credentials(self):
+        """Check if OAuth2 credentials are available"""
+        return self.oauth2_tokens is not None and "access_token" in self.oauth2_tokens
 
-        match = re.search('wpLoginToken"\s*value="(\w*)"',
-                                response.read())
-        printlog(self.logger, "debug", "Token Match: %s." % (match))
+    def get_oauth2_access_token(self):
+        """Get the OAuth2 access token"""
+        if self.has_oauth2_credentials():
+            return self.oauth2_tokens["access_token"]
+        return None
 
-        if match:
-            self.logintoken = match.group(1)
-            printlog(self.logger, "debug", "Login Token: %s." % (self.logintoken))
+    def contents(self, path):
+        """Return virtual subdirectories previously created below path."""
+        prefix = path.rstrip("/") + "/"
+        children = set()
+        for directory in self.directories:
+            if directory.startswith(prefix):
+                child = directory[len(prefix) :].split("/", 1)[0]
+                if child:
+                    children.add(child)
+        return sorted(children)
 
-        # post login data and receive login cookies
+    def is_directory(self, path):
+        """Check whether path is a known virtual directory."""
+        return (path.rstrip("/") or "/") in self.directories
 
-        # If we have a login token, then we also need to send the cookie from the initial connection.
-        # If we don't, then doing so breaks the login.
+    def is_file(self, path):
+        """Check whether path names a MediaWiki source file."""
+        return path.endswith(".mw") and not self.is_directory(path)
 
-        token_session = re.search('(.*?);', response.getheader("Set-Cookie")).group(1)
-        if self.logintoken:
-            headers["Cookie"] = token_session
-            cookie_list.append(token_session)
+    def mkdir(self, path):
+        """Create a virtual directory used to represent a subpage prefix."""
+        self.directories.add(path.rstrip("/"))
+        return True
 
-        printlog(self.logger, "debug", "Headers:")
-        printlog(self.logger, "debug", headers)
+    def rmdir(self, path):
+        """Remove an empty virtual directory."""
+        path = path.rstrip("/")
+        prefix = path + "/"
+        if any(directory.startswith(prefix) for directory in self.directories):
+            return False
+        self.directories.discard(path)
+        return True
 
-        params = {"wpName":self.username, "wpPassword":self.password,
-                  "wpRemember":"1", "wpLoginattempt":"Anmelden"}
-
-        if self.logintoken:
-            params["wpLoginToken"] = self.logintoken
-        if self.domain:
-            params["wpDomain"] = self.domain
-
-        params = urllib.urlencode(params)
-
-        conn.add_data(params)
-        conn.add_headers(headers)
-        conn.request(self.login_page)
-        response = conn.getresponse()
-        printlog(self.logger, "debug", "URL: %s, response status: %d, text: %s" % (self.login_page, response.status, response.read()))
-
-        in_cookie = re.compile(': (.*?);')
-
-        for cookie_value in response.msg.getallmatchingheaders("set-cookie"):
-            it_matches = in_cookie.search(cookie_value)
-
-            if it_matches:
-                cookie_list.append(it_matches.group(1))
-
-        conn.close()
-
-        printlog(self.logger, "debug", "cookie_list:")
-        printlog(self.logger, "debug", cookie_list)
-
-        if len(cookie_list) == 4:
-            cookie_list.pop()
-            printlog(self.logger, "info",
-                     "Logged in successfully with username %s" % self.username)
-                #self.logger.info("; ".join(cookie_list))
-            return "; ".join(cookie_list)
+    def mode(self, path):
+        """Return file/directory mode/permissions"""
+        if self.is_directory(path):
+            return 0o755
         else:
-            printlog(self.logger, "warning",
-                     "Could not log in with username %s: %s" % self.username)
-            return None
+            return 0o644
 
+    def size(self, path):
+        """Return file size"""
+        if self.is_file(path):
+            # Create article and get its content to determine size
+            article = self._create_article_for_path(path)
+            content = article.get()
+            return len(content.encode("utf-8")) if content else 0
+        return 0
 
-if __name__ == "__main__":
-    import sys
-    import getpass
-    import logging
+    def mtime(self, path):
+        """Return modification time"""
+        return 0  # Placeholder
 
-    if len(sys.argv) < 4:
-        print "python user.py host urlbase username "
-    else:
-        if len(sys.argv) == 4:
-            https = False
-        else:
-            https = True
+    def read_file(self, path):
+        """Read file content"""
+        if self.is_file(path):
+            article = self._create_article_for_path(path)
+            return article.get()
+        return None
 
-        logger = logging.getLogger("mydebuglogger")
-        logger.setLevel(logging.DEBUG)
-        hdlr = logging.StreamHandler()
-        hdlr.setLevel(logging.DEBUG)
-        formatter = logging.Formatter('%(asctime)s %(levelname)s %(message)s')
-        hdlr.setFormatter(formatter)
-        logger.addHandler(hdlr)
+    def write_to(self, path, content):
+        """Write content to file"""
+        if self.is_file(path):
+            article = self._create_article_for_path(path)
+            return article.set(content)
+        return False
 
-        params = {
-            "host" : sys.argv[1], # e.g. www.mblondel.org
-            "basename" : sys.argv[2], # e.g. /mediawiki/index.php
-            "https" : https,
-            "logger": logger
-        }
+    def _create_article_for_path(self, path):
+        """Create Article object for the given path"""
+        import wikipediafs.article as article_module
 
-        password = getpass.getpass()
+        # Extract article name from path
+        article_name = path.lstrip("/")
+        if article_name.endswith(".mw"):
+            article_name = article_name[:-3]
 
-        user = User(sys.argv[3], password, **params)
-        user.getCookieString()
+        # Create article with all necessary parameters
+        article = article_module.Article(
+            name=article_name,
+            host=self.host,
+            basename=self.basename,
+            https=self.https,
+            port=self.port,
+            httpauth_username=self.httpauth_username,
+            httpauth_password=self.httpauth_password,
+            consumer_token=self.consumer_token,
+            consumer_secret=self.consumer_secret,
+            access_token=self.access_token,
+            access_secret=self.access_secret,
+            cache_time=30,  # Default cache time
+            logger=self.logger,
+            dirname=None,
+            domain=self.domain,
+            username=self.username,
+            password=self.password,
+        )
 
+        # Set this User object for OAuth2 support
+        article.set_user(self)
+
+        return article

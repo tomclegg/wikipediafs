@@ -1,9 +1,0 @@
-# TODO
-
-- allow normal/minor edit switch
-- manage edit conflicts (e.g. move conflicts to an edit_conflicts/ directory)
-- allow offline edition (a stack of articles the user may release whenever he
-wants)
-- link directory
-- download / upload files / pictures
-
