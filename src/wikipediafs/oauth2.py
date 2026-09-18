@@ -37,6 +37,10 @@ from wikipediafs.config import (
 )
 import wikipediafs
 
+# MediaWiki exposes the OAuth2 endpoints through the REST API, not through
+# api.php: https://www.mediawiki.org/wiki/Extension:OAuth
+OAUTH2_REST_PATH = "/w/rest.php/oauth2"
+
 
 def get_xdg_dirs():
     """Get XDG Base Directory paths"""
@@ -311,12 +315,8 @@ class OAuth2Authenticator:
             "code_challenge_method": "S256",
         }
 
-        # Construct the OAuth2 authorization URL
-        # For Wikimedia, it's typically https://en.wikipedia.org/w/rest.php/oauth2/authorize
-        protocol = "https"
-        auth_endpoint = "/api.php/oauth2/authorize"
-
-        base_url = f"{protocol}://{self.host}{auth_endpoint}"
+        # For Wikimedia, this is https://en.wikipedia.org/w/rest.php/oauth2/authorize
+        base_url = f"https://{self.host}{OAUTH2_REST_PATH}/authorize"
         return f"{base_url}?{urlencode(params)}"
 
     def exchange_code_for_tokens(self, code):
@@ -333,7 +333,7 @@ class OAuth2Authenticator:
             "code_verifier": self.code_verifier,
         }
 
-        token_url = f"https://{self.host}/api.php/oauth2/access_token"
+        token_url = f"https://{self.host}{OAUTH2_REST_PATH}/access_token"
 
         try:
             post_data = urllib.parse.urlencode(data).encode("utf-8")
@@ -377,7 +377,7 @@ class OAuth2Authenticator:
             "refresh_token": refresh_token,
         }
 
-        token_url = f"https://{self.host}/api.php/oauth2/access_token"
+        token_url = f"https://{self.host}{OAUTH2_REST_PATH}/access_token"
 
         try:
             post_data = urllib.parse.urlencode(data).encode("utf-8")
